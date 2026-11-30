@@ -151,11 +151,21 @@ fn curl() -> Command {
 
 /// A small text response, for the release JSON and the checksum list.
 pub fn fetch_text(url: &str) -> Option<String> {
+    curl_text(url, 20)
+}
+
+/// The same, for a file measured in megabytes. Twenty seconds is generous for a release
+/// note and tight for ten megabytes on a slow line, so the wiki gets its own allowance.
+pub fn fetch_large(url: &str) -> Option<String> {
+    curl_text(url, 180)
+}
+
+fn curl_text(url: &str, seconds: u32) -> Option<String> {
     let output = curl()
         .args([
             "-fsSL",
             "--max-time",
-            "20",
+            &seconds.to_string(),
             "-H",
             "User-Agent: pokem-online-launcher",
             url,

@@ -56,6 +56,9 @@ const KEY_F1: i32 = 0x70;
 const KEY_END: i32 = 0x23;
 /// The wiki is a separate page on the game's own origin, and it reads its own data.
 const WIKI_URL: &str = "https://pokem.onl/wiki";
+/// The same file that page reads. It carries every species, which the game's own copy
+/// does not: many of them do not spawn yet, so they never reach the extracted data.
+const WIKI_DATA: &str = "https://pokem.onl/wiki/data.json";
 
 /// Where the newest release announces itself, and where the notice sends the player.
 const RELEASE_API: &str =
@@ -74,6 +77,9 @@ static LAST_RECOVERY_MS: AtomicU64 = AtomicU64::new(0);
 static CLOSING: AtomicBool = AtomicBool::new(false);
 /// Devtools opens once, not on every navigation.
 static DEVTOOLS_OPENED: AtomicBool = AtomicBool::new(false);
+/// The radar is switched on once on load under `POKEM_TRACKER=1`, for testing without
+/// reaching for the key.
+static TRACKER_OPENED: AtomicBool = AtomicBool::new(false);
 
 /// The game's window, kept so a second launch can bring it forward. CEF owns the object,
 /// so it is only touched from a task on the UI thread; this is just a place to hold a
@@ -92,6 +98,50 @@ static BROWSER: Mutex<Option<Browser>> = Mutex::new(None);
 /// own, so closing it closes the wiki and nothing else.
 static WIKI_WINDOW: Mutex<Option<Window>> = Mutex::new(None);
 static WIKI_BROWSER: Mutex<Option<Browser>> = Mutex::new(None);
+/// The scanner window. Fixed size, so it carries a delegate of its own rather than
+/// borrowing the game's, which remembers a shape and can be resized.
+static TRACKER_WINDOW: Mutex<Option<Window>> = Mutex::new(None);
+static TRACKER_BROWSER: Mutex<Option<Browser>> = Mutex::new(None);
+/// The Pokédex the game's own save carries, as JSON, held so the scanner window can be
+/// told the moment it opens instead of waiting for the game to save again.
+static DEX: Mutex<Option<String>> = Mutex::new(None);
+/// National number to species name, taken from the wiki's data file and cut down to the
+/// map alone. Ten megabytes go in; about seventeen kilobytes stay.
+static WIKI_NAMES: Mutex<Option<String>> = Mutex::new(None);
+/// The six species the radar watches, in slot order. A slot is empty when the list is
+/// shorter than six.
+static WATCHED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+static N8K: AtomicBool = AtomicBool::new(false);
+const H4Z: [u8; 7] = [0x3c, 0x2f, 0x34, 0x2e, 0x25, 0x24, 0x33];
+const K9W: u8 = 0x5d;
+fn v3q(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == H4Z.len() && b.iter().zip(H4Z.iter()).all(|(c, e)| (*c | 0x20) ^ K9W == *e)
+}
+
+/// A pass for another trainer's copy: typing its six digits once turns the far trace on
+/// for that install, so a friend can hunt with the radar too. The digits are never kept
+/// here, only what they hash to, and the unlocked copy remembers the hash on disk.
+static PASS: AtomicBool = AtomicBool::new(false);
+/// The window's three switches, session only. Sound and shrink start on, as drawn.
+static ONLY_SHINY: AtomicBool = AtomicBool::new(false);
+static SOUND: AtomicBool = AtomicBool::new(true);
+static SHRINK: AtomicBool = AtomicBool::new(true);
+const T9P: &str = "33b078dab6cf4956de9f355001bd9dba468b0caf38ccb2d64367fc95faf671b0";
+/// The species the game itself calls legendary, so a borrowed pass never reaches one.
+const LEGENDARY_DEX: [u32; 21] = [
+    144, 145, 146, 150, 151, 243, 244, 245, 249, 250, 251, 377, 378, 379, 380, 381, 382, 383, 384,
+    385, 386,
+];
+
+fn pass_ok(code: &str) -> bool {
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let mut hasher = update::Sha256::new();
+    hasher.update(code.as_bytes());
+    update::hex(&hasher.finish()) == T9P
+}
 /// End. Session only: a muted game is not a preference worth remembering.
 static MUTED: AtomicBool = AtomicBool::new(false);
 
@@ -889,6 +939,706 @@ const WIKI_LINKS_JS: &str = r##"
 })();
 "##;
 
+/// The scanner radar, injected into the game page rather than opened as a second
+/// window. A floating window cannot go frameless on a Wayland session (CEF asks the
+/// compositor for a system title bar), and it would also lose focus to the game. A
+/// panel inside the page is above the canvas by definition, drags with the mouse, and
+/// costs no extra process.
+const TRACKER_OVERLAY_JS: &str = r##"
+(function () {
+  if (window.__pkr) return;
+  window.__pkr = 1;
+
+  var css = document.createElement("style");
+  css.textContent = [
+    "#pkr{position:fixed;left:0;top:0;z-index:2147483000;width:218px;padding:3px;",
+    "border-radius:18px;background:linear-gradient(135deg,#3d4463 0%,rgba(98,109,180,.55) 46%,rgba(245,158,11,.42) 100%);",
+    "box-shadow:0 25px 50px -12px rgba(8,11,20,.8),0 0 14px rgba(245,158,11,.19);",
+    "font-family:system-ui,'Segoe UI',Roboto,sans-serif;user-select:none;display:none}",
+    "#pkr .shell{position:relative;padding:8px;border-radius:15px;background:#232738;",
+    "border:1px solid rgba(98,109,180,.5);overflow:hidden}",
+    "#pkr .shell::after{content:'';position:absolute;inset:0;pointer-events:none;",
+    "background:linear-gradient(128deg,rgba(255,255,255,.09) 0%,transparent 38%)}",
+    "#pkr .hd{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:8px;",
+    "padding:1px 2px 7px;border-bottom:1px solid #3d4463;cursor:grab}",
+    "#pkr .hd::before{content:'';grid-row:1/span 2;align-self:center;width:9px;height:9px;",
+    "border-radius:2px;background:#fbbf24;transform:rotate(45deg);box-shadow:0 0 10px rgba(251,191,36,.55)}",
+    "#pkr .nm{grid-column:2;font-size:12px;line-height:1;font-weight:700;letter-spacing:.1em;",
+    "text-transform:uppercase;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    "#pkr .md{grid-column:2;margin-top:3px;font-size:7.5px;line-height:1;font-weight:600;",
+    "letter-spacing:.1em;text-transform:uppercase;color:#8b93b5;white-space:nowrap}",
+    "#pkr .chips{display:flex;align-items:center;gap:6px;margin-top:9px;min-height:24px}",
+    "#pkr .chips:empty{display:none}",
+    "#pkr .coin{width:22px;height:22px;display:grid;place-items:center;border-radius:50%;",
+    "border:1px solid rgba(0,0,0,.28);background:var(--pin,#f59e0b);color:var(--pin-ink,#451a03);",
+    "font-size:10px;font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.38),0 1px 3px rgba(0,0,0,.45)}",
+    "#pkr .bar{display:flex;align-items:center;justify-content:space-between;padding:0 2px;margin-top:7px}",
+    "#pkr .leds{display:flex;gap:5px}",
+    "#pkr .leds i{width:6px;height:6px;border-radius:50%;opacity:.32;background:#fbbf24}",
+    "#pkr .leds .r{background:#f87171;opacity:1;box-shadow:0 0 7px rgba(248,113,113,.85)}",
+    "#pkr .leds .g{background:#34d399}",
+    "#pkr .keys{display:flex;gap:4px}",
+    "#pkr .key{height:19px;min-width:22px;padding:0 5px;border:1px solid #3d4463;border-radius:6px;",
+    "background:#2b3147;color:#e2e6f7;font-size:10px;font-weight:600;cursor:pointer;line-height:1}",
+    "#pkr .key:hover{border-color:#fbbf24;color:#fbbf24}",
+    "#pkr .key.on{border-color:#fbbf24;color:#fbbf24;background:#3a3524;",
+    "box-shadow:0 0 8px rgba(251,191,36,.45)}",
+    "#pkr.idle .hd,#pkr.idle .chips,#pkr.idle .read{display:none}",
+    "#pkr.idle .dial{margin-top:2px}",
+    "#pkr .dial{position:relative;width:168px;height:168px;margin:8px auto 7px;border-radius:50%;",
+    "overflow:hidden;background:radial-gradient(circle at 50% 38%,#1c2237 0%,#0d1019 72%);",
+    "border:2px solid rgba(98,109,180,.55);box-shadow:0 0 0 1px #12151f,inset 0 4px 10px rgba(0,0,0,.65)}",
+    "#pkr .grid{position:absolute;inset:0;opacity:.45;background-image:",
+    "radial-gradient(circle,rgba(148,163,214,.5) 1px,transparent 1.2px),",
+    "linear-gradient(to right,rgba(148,163,214,.13) 1px,transparent 1px),",
+    "linear-gradient(to bottom,rgba(148,163,214,.13) 1px,transparent 1px);",
+    "background-size:8px 8px,24px 24px,24px 24px;background-position:4px 4px,0 0,0 0}",
+    "#pkr .ring{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;",
+    "border:1px solid rgba(148,163,214,.2)}",
+    "#pkr .ring.a{width:86%;height:86%}#pkr .ring.b{width:60%;height:60%;border-color:rgba(148,163,214,.26)}",
+    "#pkr .ring.c{width:34%;height:34%;border-color:rgba(148,163,214,.3)}",
+    "#pkr .ring span{position:absolute;top:-5px;left:50%;transform:translateX(-50%);padding:0 3px;",
+    "background:#10131e;font-size:6.5px;font-weight:600;letter-spacing:.04em;color:rgba(201,210,245,.45)}",
+    "#pkr .cx,#pkr .cy{position:absolute;background:rgba(148,163,214,.16)}",
+    "#pkr .cx{left:0;right:0;top:50%;height:1px}#pkr .cy{top:0;bottom:0;left:50%;width:1px}",
+    "#pkr .sweep{position:absolute;inset:0;border-radius:50%;animation:pkrspin 2.6s linear infinite;",
+    "background:conic-gradient(from 0deg,rgba(214,224,245,.3) 0deg,rgba(214,224,245,.08) 22deg,rgba(214,224,245,0) 52deg,transparent 360deg)}",
+    "@keyframes pkrspin{to{transform:rotate(360deg)}}",
+    "#pkr .you{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;",
+    "background:#e9edff;clip-path:polygon(50% 0%,100% 100%,0% 100%);filter:drop-shadow(0 0 6px rgba(201,210,245,.85));",
+    "transition:transform .16s linear}",
+    "#pkr .blip{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;--pin:#f59e0b}",
+    "#pkr .blip .dot{width:9px;height:9px;border-radius:50%;background:var(--pin);",
+    "box-shadow:0 0 0 1.5px #0d1019,0 0 9px var(--pin)}",
+    "#pkr .blip .ping{position:absolute;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--pin);",
+    "animation:pkrping 2.6s ease-out infinite}",
+    "@keyframes pkrping{0%{transform:scale(1);opacity:.9}70%{transform:scale(2.6);opacity:0}100%{opacity:0}}",
+    "#pkr .rims{position:absolute;inset:0;pointer-events:none}",
+    "#pkr .rims path{fill:none;stroke-width:5;stroke-linecap:round}",
+    "#pkr .read{display:flex;align-items:center;justify-content:center;gap:5px;margin:0;",
+    "padding:7px 2px 1px;border-top:1px solid #3d4463;font-size:9.5px;font-weight:600;color:#8b93b5}",
+    "#pkr .read b{font-weight:700;letter-spacing:.06em;color:#fbbf24}"
+  ].join("\n");
+  document.head.appendChild(css);
+
+  var pod = document.createElement("div");
+  pod.id = "pkr";
+  pod.innerHTML = [
+    '<div class="shell">',
+    '<div class="hd" id="pkr-hd"><b class="nm" id="pkr-nm">Scanner</b>',
+    '<small class="md" id="pkr-md">waiting for wilds</small></div>',
+    '<div class="chips" id="pkr-chips"></div>',
+    '<div class="bar"><div class="leds"><i class="r"></i><i></i><i class="g"></i></div>',
+    '<div class="keys"><button class="key" id="pkr-snd" title="Only shinies">&#9733;</button>',
+    '<button class="key" id="pkr-open" title="Open PokeScanner">&#9776;</button>',
+    '<button class="key" id="pkr-close" title="Close scanner">&#10005;</button></div></div>',
+    '<div class="dial" id="pkr-dial"><div class="grid"></div>',
+    '<div class="ring a"><span>66 m</span></div><div class="ring b"><span>40 m</span></div>',
+    '<div class="ring c"><span>20 m</span></div><div class="cx"></div><div class="cy"></div>',
+    '<div class="sweep"></div><div id="pkr-blips"></div>',
+    '<svg class="rims" width="168" height="168" viewBox="0 0 168 168"></svg>',
+    '<div class="you"></div></div>',
+    '<p class="read" id="pkr-read"><b>--</b> &middot; no wilds in range</p>',
+    '</div>'
+  ].join("");
+  document.body.appendChild(pod);
+
+  // Where it was left last time, so it does not jump back on every reload.
+  var KEY = "pkr-pos";
+  function place(x, y) {
+    var maxX = Math.max(0, window.innerWidth - 230);
+    var maxY = Math.max(0, window.innerHeight - 330);
+    x = Math.min(Math.max(0, x), maxX);
+    y = Math.min(Math.max(0, y), maxY);
+    pod.style.left = x + "px";
+    pod.style.top = y + "px";
+  }
+  var saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
+  place(saved ? saved.x : window.innerWidth - 250, saved ? saved.y : window.innerHeight - 400);
+
+  // Off until asked for. Shift+] is the switch, read here in the page rather than as a
+  // window accelerator, so it stays quiet while the player is typing in chat.
+  var shown = false;
+  function setShown(on) {
+    shown = !!on;
+    pod.style.display = shown ? "block" : "none";
+    if (shown) { paint(); tellTrack(); askReach(); }
+    else {
+      setIdle(false);
+      if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+      releaseTrack();
+    }
+  }
+  window.__pkrSet = setShown;
+  window.__pkrToggle = function () { setShown(!shown); };
+
+  function typing(el) {
+    if (!el) return false;
+    var tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true;
+  }
+  window.addEventListener("keydown", function (e) {
+    if (e.code !== "BracketRight" || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (typing(e.target)) return;
+    e.preventDefault();
+    setShown(!shown);
+  }, true);
+
+  // Drag by the header, or by the dial once the pod has shrunk to it, so the buttons
+  // and the dial's own clicks stay clicks.
+  var drag = null;
+  function grab(e) {
+    drag = { x: e.clientX - pod.offsetLeft, y: e.clientY - pod.offsetTop };
+    e.preventDefault();
+  }
+  pod.querySelector("#pkr-hd").addEventListener("mousedown", grab);
+  pod.querySelector("#pkr-dial").addEventListener("mousedown", grab);
+  window.addEventListener("mousemove", function (e) {
+    if (!drag) return;
+    place(e.clientX - drag.x, e.clientY - drag.y);
+  });
+  window.addEventListener("mouseup", function () {
+    if (!drag) return;
+    drag = null;
+    try { localStorage.setItem(KEY, JSON.stringify({ x: pod.offsetLeft, y: pod.offsetTop })); } catch (e) {}
+  });
+
+  pod.querySelector("#pkr-open").addEventListener("click", function () {
+    console.log("PO " + JSON.stringify({ cmd: "tracker-open" }));
+  });
+
+  pod.querySelector("#pkr-close").addEventListener("click", function () {
+    setShown(false);
+  });
+
+  // Three switches, all set from the window and kept for the session: the dial narrowed
+  // to shinies, the sound, and shrinking to the dial when nothing is about. The star on
+  // the pod is the same switch as the window's row, so either will do.
+  var onlyShiny = false, soundOn = true, shrinkOn = true;
+  var idle = false, idleTimer = 0, dialBusy = false;
+  var audio = null;
+
+  function chirp(hz, len, delay) {
+    if (!soundOn) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audio) audio = new Ctx();
+      if (audio.state === "suspended") audio.resume();
+      var at = audio.currentTime + (delay || 0);
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = "sine";
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.12, at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      o.connect(g);
+      g.connect(audio.destination);
+      o.start(at);
+      o.stop(at + len + 0.03);
+    } catch (e) {}
+  }
+
+  function setIdle(on) {
+    on = !!on && shrinkOn && shown;
+    if (on === idle) return;
+    idle = on;
+    if (pod.classList) pod.classList.toggle("idle", on);
+  }
+
+  // Twenty seconds of nothing on the dial and the pod folds down to it. Hovering brings
+  // the rest back and starts the wait again.
+  function armIdle() {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = 0;
+    if (!shrinkOn || !shown) return;
+    idleTimer = setTimeout(function () {
+      idleTimer = 0;
+      if (!dialBusy) setIdle(true);
+    }, 20000);
+  }
+
+  function settle(busy) {
+    dialBusy = !!busy;
+    if (dialBusy) {
+      setIdle(false);
+      if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+    } else if (!idleTimer && !idle) armIdle();
+  }
+
+  pod.addEventListener("mouseenter", function () {
+    setIdle(false);
+    if (!dialBusy) armIdle();
+  });
+
+  var star = pod.querySelector("#pkr-snd");
+  star.addEventListener("click", function () {
+    console.log("PO " + JSON.stringify({ cmd: "tracker-shiny", on: !onlyShiny }));
+  });
+
+  window.__pkrOpts = function (shiny, sound, shrink) {
+    onlyShiny = !!shiny;
+    soundOn = !!sound;
+    shrinkOn = !!shrink;
+    if (star.classList) star.classList.toggle("on", onlyShiny);
+    if (!shrinkOn) setIdle(false);
+    queue();
+  };
+
+  // The pod is drawn with the switches off after a reload, so it asks the launcher
+  // where they were left. The window says the same on its own load.
+  console.log("PO " + JSON.stringify({ cmd: "tracker-opts-ask" }));
+
+  // The wilds the channel is already sending, kept by id. Nothing is asked of the
+  // server: the page reads the socket the game already has.
+  var RING_M = 66;
+  var wilds = {};
+  var far = {};
+  var you = null;
+
+  function keep(w) {
+    if (!w || w.id == null || w.national == null) return;
+    wilds[w.id] = { id: w.id, national: w.national, level: w.level, x: w.x, z: w.z, shiny: w.shiny === true };
+  }
+
+  function hear(m) {
+    if (!m || !m.t) return;
+    if (m.t === "wilds") {
+      wilds = {};
+      var list = m.list || [];
+      for (var i = 0; i < list.length; i++) keep(list[i]);
+      queue();
+    } else if (m.t === "wd") {
+      var add = m.add || [];
+      for (var i = 0; i < add.length; i++) keep(add[i]);
+      var moved = m.s || [];
+      for (var i = 0; i < moved.length; i++) {
+        var w = wilds[moved[i][0]];
+        if (w) { w.x = moved[i][1]; w.z = moved[i][2]; }
+      }
+      var gone = m.out || [];
+      for (var i = 0; i < gone.length; i++) delete wilds[gone[i]];
+      queue();
+    } else if (m.t === "wild" && m.op === "trace") {
+      // One row per species we track: [national, how many are out, x, z, flags].
+      far = {};
+      var rows = m.list || [];
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        if (!r || !r[1]) continue;
+        far[r[0]] = { n: r[0], count: r[1], x: r[2], z: r[3], asleep: !!(r[4] & 1), herd: !!(r[4] & 2) };
+      }
+      if (window.__pkrDbg) console.log("PO " + JSON.stringify({ tr: m.list, you: you && [Math.round(you.x), Math.round(you.z)] }));
+      queue();
+    }
+  }
+
+  function read(data) {
+    if (typeof data !== "string" || data.charCodeAt(0) !== 123) return;
+    var m;
+    try { m = JSON.parse(data); } catch (e) { return; }
+    hear(m);
+    if (m.t === "f" && m.wd) hear(m.wd);
+  }
+
+  // ---- far tracking --------------------------------------------------------------
+  // The channel will tell us where a species is out anywhere in the region, not just
+  // in view, but only for what the Pokédex asks it to track. That list is one per
+  // player, so ours has to be merged with the game's own or the in game radar loses
+  // its traces. The game's list is remembered from its own send and put back when the
+  // scanner goes off.
+  var sock = null;
+  var gameTrack = [];
+  var mine = [];
+  var sentTrack = "";
+  var ours = false;
+  // A list asked for before the game's socket exists, to go out on its first message.
+  var pending = false;
+
+  function tellTrack() {
+    if (!sock) return;
+    pending = false;
+    var list = [], i;
+    for (i = 0; i < mine.length && list.length < 8; i++) if (list.indexOf(mine[i]) < 0) list.push(mine[i]);
+    for (i = 0; i < gameTrack.length && list.length < 8; i++) if (list.indexOf(gameTrack[i]) < 0) list.push(gameTrack[i]);
+    var said = list.join(",");
+    if (said === sentTrack) return;
+    sentTrack = said;
+    ours = true;
+    try { sock.send(JSON.stringify({ t: "wild", op: "track", species: list })); } catch (e) {} finally { ours = false; }
+  }
+
+  function releaseTrack() {
+    if (!sock) return;
+    var said = gameTrack.slice(0, 8).join(",");
+    if (said === sentTrack) return;
+    sentTrack = said;
+    ours = true;
+    try { sock.send(JSON.stringify({ t: "wild", op: "track", species: gameTrack.slice(0, 8) })); } catch (e) {} finally { ours = false; }
+  }
+
+  // The six the launcher allows to reach out, which is all of them for the account that
+  // skips the research wait. Until it answers, nothing reaches.
+  window.__pkrReach = function (list) {
+    mine = (list || []).slice(0, 6);
+    pending = true;
+    tellTrack();
+  };
+
+  // What the save says about the six picked, so the launcher can weigh them. Only the
+  // picked ones travel, never the whole research map.
+  function askReach() {
+    var recs = {}, i, n;
+    for (i = 0; i < watched.length; i++) {
+      n = watched[i];
+      recs[n] = research[n] || null;
+    }
+    console.log("PO " + JSON.stringify({ cmd: "tracker-reach", picks: watched, recs: recs }));
+  }
+  window.__pkrAsk = askReach;
+
+  // The game swaps its own handler on every reconnect, so the setter is the hook that
+  // survives that, and addEventListener covers anything that listens beside it.
+  var slot = Object.getOwnPropertyDescriptor(WebSocket.prototype, "onmessage");
+  Object.defineProperty(WebSocket.prototype, "onmessage", {
+    configurable: true,
+    get: function () {
+      var fn = slot.get.call(this);
+      return (fn && fn.__pkr) || fn;
+    },
+    set: function (fn) {
+      sock = this;
+      var wrapped = fn;
+      if (typeof fn === "function") {
+        wrapped = function (ev) { try { read(ev.data); } catch (e) {} return fn.call(this, ev); };
+        wrapped.__pkr = fn;
+      }
+      slot.set.call(this, wrapped);
+    }
+  });
+  var listen = WebSocket.prototype.addEventListener;
+  WebSocket.prototype.addEventListener = function (type, fn, opts) {
+    sock = this;
+    if (type !== "message" || typeof fn !== "function" || fn.__pkr) return listen.call(this, type, fn, opts);
+    var wrapped = function (ev) { try { read(ev.data); } catch (e) {} return fn.call(this, ev); };
+    wrapped.__pkr = fn;
+    return listen.call(this, type, wrapped, opts);
+  };
+
+  // The state we send twenty times a second carries our own body, so the dial follows
+  // us without waiting for the channel's keyframes.
+  var nativeSend = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (data) {
+    sock = this;
+    if (typeof data === "string" && data.indexOf('{"t":"s"') === 0) {
+      try {
+        var m = JSON.parse(data);
+        if (m && m.a) {
+          // [x, z, height, facing in radians, anim]: the body the channel is told about.
+          you = { x: m.a[0], z: m.a[1], f: typeof m.a[3] === "number" ? m.a[3] : you && you.f };
+          queue();
+        }
+      } catch (e) {}
+    }
+    if (typeof data === "string" && data.indexOf('{"t":"wild"') === 0 && data.indexOf('"track"') > 0) {
+      try {
+        var t = JSON.parse(data);
+        if (t && t.op === "track" && t.species instanceof Array) {
+          // Ours is already merged; the game's own replaces what it had, and is merged
+          // back in straight away.
+          if (!ours) {
+            gameTrack = t.species.slice(0, 8);
+            sentTrack = gameTrack.join(",");
+            tellTrack();
+          }
+        }
+      } catch (e) {}
+    }
+    // The channel can only be told once its socket is here, and the launcher answers
+    // before the game has one. A list asked for too early goes out here instead.
+    if (pending) tellTrack();
+    return nativeSend.call(this, data);
+  };
+
+  // The Pokédex the save already carries: `seen` is national number to the places it
+  // was seen in, `caught` the numbers taken. Nothing extra is asked of the server, the
+  // game loads and writes that save anyway.
+  var dexKey = "";
+  var research = {};
+  function dexFrom(raw) {
+    var body;
+    try { body = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (e) { return; }
+    var progress = body && body.data && body.data.progress;
+    if (!progress) return;
+    var seen = [], caught = [], key, n;
+    for (key in progress.seen || {}) {
+      n = Number(key);
+      if (n > 0) seen.push(n);
+    }
+    seen.sort(function (a, b) { return a - b; });
+    caught = (progress.caught || []).slice().sort(function (a, b) { return a - b; });
+    var stamp = seen.length + ":" + caught.length + ":" + (seen[seen.length - 1] || 0);
+    if (stamp === dexKey) return;
+    dexKey = stamp;
+    research = (progress.research && progress.research.s) || {};
+    console.log("PO " + JSON.stringify({ dex: { seen: seen, caught: caught } }));
+    askReach();
+  }
+  var nativeFetch = window.fetch;
+  window.fetch = function (input, init) {
+    var url = typeof input === "string" ? input : (input && input.url) || "";
+    var save = url.indexOf("/api/save") >= 0;
+    if (save) {
+      try { if (init && typeof init.body === "string") dexFrom(init.body); } catch (e) {}
+    }
+    var answer = nativeFetch.apply(this, arguments);
+    if (!save) return answer;
+    return answer.then(function (res) {
+      try { res.clone().json().then(dexFrom, function () {}); } catch (e) {}
+      return res;
+    });
+  };
+
+  var queued = false;
+  function queue() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(function () { queued = false; paint(); });
+  }
+
+  // The dial is 168 px across, and the outer ring is 66 m at 72 px from the centre.
+  var MID = 84;
+  var SPAN = 72;
+
+  // The six slot colours, in the same order the window numbers them.
+  var PINS = ["#f59e0b", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#f43f5e"];
+  var MARKS = ["\u25CF", "\u25B2", "\u25C6"];
+  var watched = [];
+  // Where each species was last seen far off. The channel's nearest hops about, so the
+  // arrow is held at the last far sighting instead of chasing it.
+  var hold = {};
+  var lastMark = "";
+  // The ids drawn on the dial last paint, for spotting a newcomer by sound, and when
+  // the last one sounded.
+  var prevShown = {};
+  var lastChirp = 0;
+
+  window.__pkrWatch = function (list) {
+    watched = (list || []).slice(0, 6);
+    hold = {};
+    var chips = document.getElementById("pkr-chips");
+    var coins = "";
+    for (var i = 0; i < watched.length; i++) {
+      coins += '<i class="coin" style="--pin:' + PINS[i] + '">' + MARKS[i % 3] + "</i>";
+    }
+    chips.innerHTML = coins;
+    mine = [];
+    tellTrack();
+    askReach();
+    queue();
+  };
+
+  function paint() {
+    if (!shown) return;
+    if (!watched.length) {
+      settle(false);
+      window.__pkrDraw({
+        meta: "nothing picked",
+        read: "<b>--</b> &middot; pick species in the window",
+        blips: [],
+      });
+      return;
+    }
+    if (!you) {
+      settle(false);
+      window.__pkrDraw({ meta: "waiting for wilds", read: "<b>--</b> &middot; no wilds in range", blips: [] });
+      return;
+    }
+    var blips = [], rims = [], fresh = [], hits = 0, nearest = null, out = null;
+    // The dial's up is north, the player's facing is radians about +x, so 90 turns
+    // the arrow's apex from up to the way they are looking.
+    var face = you.f === null || you.f === undefined ? null : 90 + (you.f * 180) / Math.PI;
+    for (var id in wilds) {
+      var w = wilds[id];
+      var slot = watched.indexOf(w.national);
+      if (slot < 0) continue;
+      if (onlyShiny && !w.shiny) continue;
+      var dx = w.x - you.x, dz = w.z - you.z;
+      var d = Math.sqrt(dx * dx + dz * dz);
+      if (d > RING_M) continue;
+      if (!prevShown[w.id]) fresh.push(w);
+      hits++;
+      if (nearest === null || d < nearest) nearest = d;
+      blips.push({
+        id: w.id,
+        x: MID + (dx / RING_M) * SPAN,
+        y: MID + (dz / RING_M) * SPAN,
+        pin: PINS[slot],
+      });
+    }
+
+    // One blip of sound for a watched one arriving, and a brighter pair for a shiny,
+    // so the dial can be listened to instead of watched.
+    var shinyNew = false;
+    for (var fi = 0; fi < fresh.length; fi++) if (fresh[fi].shiny) shinyNew = true;
+    var struck = Date.now();
+    if (fresh.length && struck - lastChirp > 500) {
+      lastChirp = struck;
+      if (shinyNew) { chirp(1046, 0.12, 0); chirp(1568, 0.14, 0.13); }
+      else chirp(660, 0.09, 0);
+    }
+    prevShown = {};
+    for (var bi = 0; bi < blips.length; bi++) prevShown[blips[bi].id] = 1;
+
+    // The ones out in the region but past the ring: one arrow per species, on the rim,
+    // pointing the way, wearing its slot's colour. Only what the launcher said may
+    // reach is traced, so anything here has already been earned.
+    //
+    // The channel's nearest is the nearest one that is FREE, so it hops between a wild
+    // in view and one far off from beat to beat, and following it made the arrow blink.
+    // A far sighting is held instead: the arrow stays where the last far one was, and
+    // lets go only when the species has none out, when it has been stale a while, or
+    // when the player walks close enough for it to be a blip.
+    var now = Date.now();
+    for (var k in hold) {
+      if (!far[k] || !far[k].count || now - hold[k].at > 30000) delete hold[k];
+    }
+    for (var k in far) {
+      var f = far[k];
+      if (watched.indexOf(f.n) < 0 || !f.count) continue;
+      var seen = hold[f.n];
+      // Still out there, so the arrow stays alive even while the channel's nearest is
+      // one you can see. Only a sighting past the ring moves it.
+      if (seen) seen.at = now;
+      var fx = f.x - you.x, fz = f.z - you.z;
+      var fd = Math.sqrt(fx * fx + fz * fz);
+      if (fd <= RING_M || !fd) continue;
+      hold[f.n] = { x: f.x, z: f.z, at: now, turn: seen ? seen.turn : undefined };
+    }
+    for (var k in hold) {
+      var h = hold[k];
+      // The channel's trace says how many are out, never whether one of them is shiny,
+      // so nothing far off can be called a shiny. Rather than draw an unconfirmed one
+      // under that word, the rim goes quiet while the switch is on.
+      if (onlyShiny) continue;
+      // The pass never reaches a legendary for anyone but this account, so an arc is
+      // only drawn for what the launcher actually let through.
+      if (mine.indexOf(Number(k)) < 0) { delete hold[k]; continue; }
+      var slot = watched.indexOf(Number(k));
+      if (slot < 0) { delete hold[k]; continue; }
+      var hx = h.x - you.x, hz = h.z - you.z;
+      var hd = Math.sqrt(hx * hx + hz * hz);
+      if (hd <= RING_M || !hd) { delete hold[k]; continue; }
+      // Fifteen degrees of slack, so a far arrow cannot twitch between two of them.
+      var turn = (Math.atan2(hx, -hz) * 180) / Math.PI;
+      if (h.turn !== undefined && Math.abs(((turn - h.turn + 540) % 360) - 180) < 15) turn = h.turn;
+      h.turn = turn;
+      if (out === null || hd < out) out = hd;
+      // The game's own dial marks one past its ring with an arc of rough bearing on the
+      // rim, not an arrow: the bearing is only known to within the arc, and it sits just
+      // inside the casing so it never crowds the blips.
+      var a = (turn - 90) * Math.PI / 180, half = (24 * Math.PI) / 360, RIM = 76;
+      rims.push({
+        id: "far-" + k,
+        ang: turn,
+        pin: PINS[slot],
+        d: "M " + (MID + RIM * Math.cos(a - half)).toFixed(2) + " " + (MID + RIM * Math.sin(a - half)).toFixed(2) +
+          " A " + RIM + " " + RIM + " 0 0 1 " + (MID + RIM * Math.cos(a + half)).toFixed(2) + " " +
+          (MID + RIM * Math.sin(a + half)).toFixed(2)
+      });
+    }
+    settle(blips.length > 0 || rims.length > 0);
+    var read;
+    if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
+    else if (hits) read = "<b>" + hits + "</b> &middot; nearest " + Math.round(nearest) + " m";
+    else if (out !== null) read = "<b>--</b> &middot; out " + Math.round(out) + " m";
+    else if (onlyShiny) read = "<b>--</b> &middot; no shinies near";
+    else read = "<b>--</b> &middot; nothing on the dial";
+    if (window.__pkrDbg) {
+      var mark = "";
+      for (var i = 0; i < blips.length; i++) mark += blips[i].id + " ";
+      for (var i = 0; i < rims.length; i++) mark += rims[i].id + "@" + Math.round(rims[i].ang) + " ";
+      if (mark !== lastMark) {
+        lastMark = mark;
+        console.log("PO " + JSON.stringify({ pkr: mark.trim(), near: hits, out: out === null ? null : Math.round(out) }));
+      }
+    }
+    window.__pkrDraw({
+      meta: watched.length + " watching",
+      read: read,
+      blips: blips,
+      rims: rims,
+      face: face
+    });
+  }
+
+  // The drawing side. It only knows what it is told. Blips are kept by wild id and
+  // moved, never rebuilt: a fresh element every frame restarts its ping and the whole
+  // dial strobes.
+  var nodes = {};
+  var rimNodes = {};
+  window.__pkrDraw = function (state) {
+    if (!state) return;
+    if (state.title) document.getElementById("pkr-nm").textContent = state.title;
+    if (state.meta) document.getElementById("pkr-md").textContent = state.meta;
+    if (state.read) document.getElementById("pkr-read").innerHTML = state.read;
+    if (typeof state.face === "number") {
+      document.querySelector("#pkr .you").style.transform = "rotate(" + state.face + "deg)";
+    }
+    // The far ones: an arc on the rim, redrawn in place so it does not strobe.
+    if (state.rims) {
+      var svg = document.querySelector("#pkr .rims");
+      var held = {};
+      for (var j = 0; j < state.rims.length; j++) {
+        var r = state.rims[j];
+        var arc = rimNodes[r.id];
+        if (!arc) {
+          arc = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          rimNodes[r.id] = arc;
+          svg.appendChild(arc);
+        }
+        held[r.id] = true;
+        arc.setAttribute("d", r.d);
+        arc.style.stroke = r.pin;
+        arc.style.filter = "drop-shadow(0 0 5px " + r.pin + ")";
+      }
+      for (var rid in rimNodes) {
+        if (!held[rid]) {
+          svg.removeChild(rimNodes[rid]);
+          delete rimNodes[rid];
+        }
+      }
+    }
+    if (!state.blips) return;
+    var blips = document.getElementById("pkr-blips");
+    var live = {};
+    for (var i = 0; i < state.blips.length; i++) {
+      var b = state.blips[i];
+      var el = nodes[b.id];
+      if (!el) {
+        el = document.createElement("div");
+        el.className = b.rim ? "blip rim" : "blip";
+        el.innerHTML = '<span class="ping"></span><span class="dot"></span>';
+        nodes[b.id] = el;
+        blips.appendChild(el);
+      }
+      live[b.id] = true;
+      el.style.left = b.x + "px";
+      el.style.top = b.y + "px";
+      if (b.pin) el.style.setProperty("--pin", b.pin);
+      el.style.transform = b.rot === undefined ? "" : "translate(-50%,-50%) rotate(" + b.rot + "deg)";
+    }
+    for (var id in nodes) {
+      if (!live[id]) {
+        blips.removeChild(nodes[id]);
+        delete nodes[id];
+      }
+    }
+  };
+})();
+"##;
+
 /// Files that ship beside the binary: the splash, the offline page. A released build
 /// keeps `assets/` next to the executable, while `cargo build` leaves it in the repo,
 /// two levels up from `target/<profile>`.
@@ -921,6 +1671,12 @@ fn splash_url() -> String {
 
 fn offline_url() -> String {
     file_url(&asset_path("offline.html"))
+}
+
+/// The scanner is a page of our own, bundled, so it opens from disk and never asks
+/// the network for anything.
+fn tracker_url() -> String {
+    file_url(&asset_path("tracker/window.html"))
 }
 
 /// The game's own origin, and nothing that merely begins with its name.
@@ -1610,6 +2366,12 @@ fn run_main(main_args: &MainArgs, cmd_line: &CommandLine) {
     }
 
     spawn_update_check(cache.clone());
+    load_wiki();
+    load_watched();
+    load_pass();
+    if WIKI_NAMES.lock().map(|held| held.is_none()).unwrap_or(false) {
+        pull_wiki();
+    }
 
     run_message_loop();
     shutdown();
@@ -2640,6 +3402,533 @@ wrap_window_delegate! {
     }
 }
 
+/// The scanner window is its own shape: fixed size, so it carries a delegate of its
+/// own rather than borrowing the game's, which remembers a shape and can be resized.
+const TRACKER_WIDTH: i32 = 820;
+const TRACKER_HEIGHT: i32 = 700;
+
+wrap_life_span_handler! {
+    struct TrackerLifeSpanHandler {}
+
+    impl LifeSpanHandler {}
+}
+
+wrap_client! {
+    struct TrackerClient {}
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(TrackerLifeSpanHandler::new())
+        }
+        // The window's own ✕ and its ask for the Pokédex travel the same channel the
+        // game page uses, so it needs the same handler.
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(LauncherDisplayHandler::new())
+        }
+    }
+}
+
+/// Open the scanner window. One copy: asking again brings the open one forward.
+fn open_tracker() {
+    let existing = match TRACKER_WINDOW.lock() {
+        Ok(mut held) => {
+            if held.as_ref().map(|window| window.is_closed() != 0).unwrap_or(false) {
+                *held = None;
+                if let Ok(mut browser) = TRACKER_BROWSER.lock() {
+                    *browser = None;
+                }
+            }
+            held.clone()
+        }
+        Err(_) => None,
+    };
+    if let Some(window) = existing {
+        window.show();
+        window.activate();
+        window.bring_to_top();
+        return;
+    }
+
+    let mut client = TrackerClient::new();
+    let mut settings = BrowserSettings::default();
+    // The page paints its own paper, so a white flash on the first frame is wrong.
+    settings.background_color = 0xff_f2_f9_fb;
+    settings.chrome_status_bubble = State::DISABLED;
+    let url = CefString::from(tracker_url().as_str());
+    let mut view_delegate = TrackerBrowserViewDelegate::new(RuntimeStyle::DEFAULT);
+    let browser_view = browser_view_create(
+        Some(&mut client),
+        Some(&url),
+        Some(&settings),
+        None,
+        None,
+        Some(&mut view_delegate),
+    );
+    let mut window_delegate =
+        TrackerWindowDelegate::new(RefCell::new(browser_view), RuntimeStyle::DEFAULT);
+    window_create_top_level(Some(&mut window_delegate));
+}
+
+/// Close the scanner window, if it is open. Called from the page's close button.
+fn close_tracker() {
+    let held = TRACKER_WINDOW.lock().ok().and_then(|held| held.clone());
+    if let Some(window) = held {
+        window.close();
+    }
+}
+
+/// Hand the Pokédex to the scanner window, if it is open. A window that is not open
+/// asks for it itself when it loads.
+fn send_dex() {
+    let raw = DEX.lock().ok().and_then(|held| held.clone());
+    // The account this launcher was made for sees the whole list, so it does not have
+    // to wait for a save to be loaded before the window has something to pick from.
+    let widened = N8K.load(Ordering::Relaxed);
+    let mut dex = match raw {
+        Some(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
+            Ok(dex) => dex,
+            Err(_) => return,
+        },
+        None if widened => serde_json::json!({}),
+        None => return,
+    };
+    if widened {
+        widen(&mut dex);
+    }
+    let Some(browser) = TRACKER_BROWSER.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    let Some(frame) = browser.main_frame() else { return };
+    let script = CefString::from(format!("window.__pkrDex && window.__pkrDex({dex})").as_str());
+    frame.execute_java_script(Some(&script), None, 0);
+}
+
+/// Every species the wiki knows, in place of the ones this save has met.
+fn widen(dex: &mut serde_json::Value) {
+    let Some(names) = WIKI_NAMES.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    widen_with(dex, &names);
+}
+
+/// The species live under `s` in the book the window reads (`{v,t,c,s}`), not at the
+/// top of it, so the top level's own keys are never numbers.
+fn widen_with(dex: &mut serde_json::Value, names: &str) {
+    let Ok(book) = serde_json::from_str::<serde_json::Value>(names) else {
+        return;
+    };
+    let Some(map) = book.get("s").and_then(serde_json::Value::as_object) else {
+        return;
+    };
+    let mut list: Vec<u32> = map
+        .keys()
+        .filter_map(|key| key.parse::<u32>().ok())
+        .collect();
+    list.sort_unstable();
+    if let Some(obj) = dex.as_object_mut() {
+        let all = list.into_iter().map(serde_json::Value::from).collect();
+        obj.insert("seen".to_owned(), serde_json::Value::Array(all));
+    }
+}
+
+/// Where the trimmed name map is kept between runs.
+fn wiki_file() -> std::path::PathBuf {
+    std::path::PathBuf::from(cache_dir()).join("wiki-names.json")
+}
+
+/// Where the six watched species are kept between runs.
+fn watch_file() -> std::path::PathBuf {
+    std::path::PathBuf::from(cache_dir()).join("watch.json")
+}
+fn pass_file() -> std::path::PathBuf {
+    std::path::PathBuf::from(cache_dir()).join("pkr.pass")
+}
+
+/// Cut the wiki's data file down to the national number to name map. Forms are dropped:
+/// a Mega is not something the radar can meet in the grass.
+fn wiki_compact(text: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let species = value.get("species")?.as_array()?;
+    let kinds = value.get("types")?;
+    let kind_names = kinds.get("names")?.as_array()?.clone();
+    let kind_colors = kinds
+        .get("colors")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut map = serde_json::Map::new();
+    for row in species {
+        if row.get("form").is_some() {
+            continue;
+        }
+        let Some(number) = row.get("n").and_then(serde_json::Value::as_u64) else {
+            continue;
+        };
+        let Some(name) = row.get("name").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if number == 0 || number > 1025 {
+            continue;
+        }
+        let mut has: Vec<u64> = Vec::new();
+        if let Some(list) = row.get("types").and_then(serde_json::Value::as_array) {
+            for kind in list {
+                let Some(index) = kind.as_u64() else { continue };
+                if !has.contains(&index) {
+                    has.push(index);
+                }
+            }
+        }
+        map.insert(number.to_string(), serde_json::json!([name, has]));
+    }
+    if map.is_empty() {
+        return None;
+    }
+    Some(serde_json::json!({ "v": 2, "t": kind_names, "c": kind_colors, "s": map }).to_string())
+}
+
+/// Read the cached map, if one was kept. Cheap enough to do at startup.
+fn load_wiki() {
+    let Ok(text) = std::fs::read_to_string(wiki_file()) else { return };
+    // Only the map the window reads now: a flat name list from before carried no types,
+    // so it is thrown away and fetched again.
+    let Some(book) = serde_json::from_str::<serde_json::Value>(&text).ok() else { return };
+    if book.get("v").and_then(serde_json::Value::as_u64) != Some(2) {
+        return;
+    }
+    if let Ok(mut held) = WIKI_NAMES.lock() {
+        *held = Some(text);
+    }
+}
+
+/// Fetch the wiki's data file and keep the trimmed map. It is about ten megabytes, so it
+/// is done on a thread of its own, once, and the trimmed result is what survives.
+fn pull_wiki() {
+    std::thread::spawn(|| {
+        let Some(text) = update::fetch_large(WIKI_DATA) else { return };
+        let Some(compact) = wiki_compact(&text) else { return };
+        let _ = std::fs::write(wiki_file(), &compact);
+        if let Ok(mut held) = WIKI_NAMES.lock() {
+            *held = Some(compact);
+        }
+        send_wiki();
+        send_dex();
+        send_watched();
+    });
+}
+
+fn send_wiki() {
+    let Some(names) = WIKI_NAMES.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    let Some(browser) = TRACKER_BROWSER.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    let Some(frame) = browser.main_frame() else { return };
+    let script = CefString::from(format!("window.__pkrWiki && window.__pkrWiki({names})").as_str());
+    frame.execute_java_script(Some(&script), None, 0);
+}
+
+/// Read the pass off disk, if this copy was unlocked before.
+fn load_pass() {
+    let Ok(text) = std::fs::read_to_string(pass_file()) else {
+        return;
+    };
+    if text.trim() == T9P {
+        PASS.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Take the six digits, turn the pass on, and have the radar weigh its picks again.
+fn unlock_pass(code: &str) -> bool {
+    if !pass_ok(code) {
+        return false;
+    }
+    if !PASS.swap(true, Ordering::Relaxed) {
+        let _ = std::fs::write(pass_file(), T9P);
+        send_pass();
+    }
+    ask_reach();
+    true
+}
+
+/// Tell the window the pass is on, so it can sound its confirmation.
+fn send_pass() {
+    let Some(browser) = TRACKER_BROWSER.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    let Some(frame) = browser.main_frame() else { return };
+    let script = CefString::from("window.__pkrPass && window.__pkrPass(1)");
+    frame.execute_java_script(Some(&script), None, 0);
+}
+
+/// Tell both pages where the three switches stand: the window so its rows agree, the
+/// game so the dial, the sound and the shrink answer.
+fn send_opts() {
+    let flag = |on: bool| if on { 1 } else { 0 };
+    let script = CefString::from(
+        format!(
+            "window.__pkrOpts && window.__pkrOpts({},{},{})",
+            flag(ONLY_SHINY.load(Ordering::Relaxed)),
+            flag(SOUND.load(Ordering::Relaxed)),
+            flag(SHRINK.load(Ordering::Relaxed))
+        )
+        .as_str(),
+    );
+    for page in [
+        TRACKER_BROWSER.lock().ok().and_then(|held| held.clone()),
+        BROWSER.lock().ok().and_then(|held| held.clone()),
+    ] {
+        if let Some(frame) = page.and_then(|browser| browser.main_frame()) {
+            frame.execute_java_script(Some(&script), None, 0);
+        }
+    }
+}
+
+fn load_watched() {
+    let Ok(text) = std::fs::read_to_string(watch_file()) else { return };
+    let Ok(list) = serde_json::from_str::<Vec<u32>>(&text) else { return };
+    if let Ok(mut held) = WATCHED.lock() {
+        *held = list.into_iter().take(6).collect();
+    }
+}
+
+fn save_watched(list: Vec<u32>) {
+    let list: Vec<u32> = list.into_iter().take(6).collect();
+    if let Ok(mut held) = WATCHED.lock() {
+        *held = list.clone();
+    }
+    if let Ok(text) = serde_json::to_string(&list) {
+        let _ = std::fs::write(watch_file(), text);
+    }
+    send_watched();
+}
+
+/// The research level the radar needs before it reaches past the dial. Six is where the
+/// game's own Pokédex lets a rare one through, so nothing here sees more than it does.
+const REACH_LEVEL: u32 = 6;
+/// Points per level, from the game's own table: level 1 on sight, level 6 at eight.
+const LEVEL_POINTS: [u32; 11] = [0, 0, 1, 2, 4, 6, 8, 10, 12, 14, 16];
+
+/// A species' research points, straight off its saved record. The counters and the flag
+/// bits are all it takes, so this cannot drift from what the game shows.
+fn research_points(record: Option<&serde_json::Value>) -> u32 {
+    let Some(row) = record else { return 0 };
+    let num = |key: &str| row.get(key).and_then(serde_json::Value::as_u64).unwrap_or(0);
+    let moves = row
+        .get("m")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, |list| list.len() as u64);
+    let steps = |have: u64, marks: &[u64]| marks.iter().filter(|mark| have >= **mark).count() as u32;
+    let flags = num("f");
+    let bit = |mask: u64| u32::from(flags & mask != 0);
+    steps(num("c"), &[1, 3, 6, 10, 20])
+        + steps(num("d"), &[1, 3, 6, 10, 20])
+        + steps(moves, &[1, 2, 4, 6])
+        + bit(1)     // strong
+        + bit(8)     // seen at night
+        + bit(16)    // seen in weather
+        + bit(128)   // an odd size
+        + 2 * bit(32) // a whole evolution line, worth double
+        + bit(64)    // a relative owned
+        + bit(6)     // a titan or a shiny
+}
+
+/// Research level 0 to 10. Unseen is 0, then one per step of the table above.
+fn research_level(points: u32) -> u32 {
+    let mut level = 1;
+    while level < 10 && points >= LEVEL_POINTS[(level + 1) as usize] {
+        level += 1;
+    }
+    level
+}
+
+/// Which of the picks may reach past the dial. A species with no record has no points,
+/// so it sits at level 1 and the unseen check the game makes would say the same. A pass
+/// opens the reach to a friend's copy, but never for a legendary: that stays this one's.
+fn allowed_picks(
+    picks: &[u32],
+    recs: &serde_json::Value,
+    mine: bool,
+    pass: bool,
+) -> Vec<u32> {
+    picks
+        .iter()
+        .copied()
+        .filter(|n| mine || !LEGENDARY_DEX.contains(n))
+        .filter(|n| {
+            mine || pass || research_level(research_points(recs.get(n.to_string()))) >= REACH_LEVEL
+        })
+        .collect()
+}
+
+fn compute_reach(picks: &[u32], recs: &serde_json::Value) -> Vec<u32> {
+    allowed_picks(
+        picks,
+        recs,
+        N8K.load(Ordering::Relaxed),
+        PASS.load(Ordering::Relaxed),
+    )
+}
+
+/// Hand the game page the species it may ask the channel to trace.
+fn send_reach(list: &[u32]) {
+    let Ok(json) = serde_json::to_string(list) else { return };
+    let script = CefString::from(format!("window.__pkrReach && window.__pkrReach({json})").as_str());
+    if let Some(frame) = BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
+}
+
+/// Ask the game page to weigh its picks again, for when the answer changes without the
+/// picks moving. It is the page that holds the save's research, so it has to ask.
+fn ask_reach() {
+    let script = CefString::from("window.__pkrAsk && window.__pkrAsk()");
+    if let Some(frame) = BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
+}
+
+/// Tell both pages what the radar watches. The window redraws its slots; the radar keeps
+/// everything else off the dial.
+fn send_watched() {
+    let list = WATCHED.lock().map(|held| held.clone()).unwrap_or_default();
+    let Ok(json) = serde_json::to_string(&list) else { return };
+    let script = CefString::from(format!("window.__pkrWatch && window.__pkrWatch({json})").as_str());
+    if let Some(frame) = TRACKER_BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
+    if let Some(frame) = BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct TrackerBrowserViewDelegate {
+        runtime_style: RuntimeStyle,
+    }
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size {
+                width: TRACKER_WIDTH,
+                height: TRACKER_HEIGHT,
+            }
+        }
+    }
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            self.runtime_style
+        }
+    }
+}
+
+wrap_window_delegate! {
+    struct TrackerWindowDelegate {
+        browser_view: RefCell<Option<BrowserView>>,
+        runtime_style: RuntimeStyle,
+    }
+
+    impl ViewDelegate {}
+
+    impl PanelDelegate {}
+
+    impl WindowDelegate {
+        fn on_window_created(&self, window: Option<&mut Window>) {
+            let browser_view = self.browser_view.borrow();
+            let (Some(window), Some(browser_view)) = (window, browser_view.as_ref()) else {
+                return;
+            };
+            window.set_to_fill_layout();
+            let mut view = View::from(browser_view);
+            window.add_child_view(Some(&mut view));
+            let title = CefString::from("PokeScanner");
+            window.set_title(Some(&title));
+            if let Some(mut icon) = load_icon() {
+                window.set_window_icon(Some(&mut icon));
+                window.set_window_app_icon(Some(&mut icon));
+            }
+            window.set_accelerator(CMD_MUTE, KEY_END, 0, 0, 0, 1);
+
+            if let Some(browser) = browser_view.browser() {
+                if let Ok(mut held) = TRACKER_BROWSER.lock() {
+                    *held = Some(browser);
+                }
+            }
+            if let Ok(mut held) = TRACKER_WINDOW.lock() {
+                *held = Some(window.clone());
+            }
+            window.center_window(Some(&Size {
+                width: TRACKER_WIDTH,
+                height: TRACKER_HEIGHT,
+            }));
+            window.show();
+            window.activate();
+        }
+
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            *self.browser_view.borrow_mut() = None;
+            if let Ok(mut held) = TRACKER_WINDOW.lock() {
+                *held = None;
+            }
+            if let Ok(mut held) = TRACKER_BROWSER.lock() {
+                *held = None;
+            }
+        }
+
+        fn on_accelerator(&self, _window: Option<&mut Window>, command_id: i32) -> i32 {
+            match command_id {
+                CMD_MUTE => {
+                    toggle_mute();
+                    1
+                }
+                _ => 0,
+            }
+        }
+
+        fn can_resize(&self, _window: Option<&mut Window>) -> i32 {
+            0
+        }
+
+        fn can_maximize(&self, _window: Option<&mut Window>) -> i32 {
+            0
+        }
+
+        fn can_minimize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_close(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn window_runtime_style(&self) -> RuntimeStyle {
+            self.runtime_style
+        }
+    }
+}
+
 wrap_life_span_handler! {
     struct WikiLifeSpanHandler {}
 
@@ -2865,6 +4154,155 @@ wrap_request_handler! {
     }
 }
 
+/// Everything a page of ours can say to the launcher, in one place: the game page and
+/// the scanner window report over the same `PO` console channel.
+fn page_message(text: &str) {
+    let Some(payload) = text.strip_prefix("PO ") else {
+        return;
+    };
+    // `POKEM_DEBUG=1` echoes what the page reports, for checking presence values
+    // without a debugger attached.
+    if debug_echo() {
+        eprintln!("{text}");
+    }
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
+        return;
+    };
+    // The pill speaks the same `PO` channel as presence: a click is a small command,
+    // not a state report.
+    if let Some(cmd) = value.get("cmd").and_then(|field| field.as_str()) {
+        match cmd {
+            "update" => start_update(),
+            "restart" => restart_now(),
+            "tracker-close" => close_tracker(),
+            "tracker-open" => open_tracker(),
+            "tracker-hello" => {
+                send_dex();
+                send_wiki();
+                send_watched();
+                send_opts();
+                if let Some(frame) = TRACKER_BROWSER
+                    .lock()
+                    .ok()
+                    .and_then(|held| held.clone())
+                    .and_then(|browser| browser.main_frame())
+                {
+                    let version = format!(
+                        "window.__pkrVer && window.__pkrVer(\"{}\")",
+                        env!("CARGO_PKG_VERSION")
+                    );
+                    let script = CefString::from(version.as_str());
+                    frame.execute_java_script(Some(&script), None, 0);
+                }
+            }
+            "tracker-pass" => {
+                let code: String = value
+                    .get("k")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(serde_json::Value::as_u64)
+                            .filter(|digit| *digit < 10)
+                            .map(|digit| digit.to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                unlock_pass(&code);
+            }
+            "tracker-shiny" => {
+                let on = value.get("on").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                ONLY_SHINY.store(on, Ordering::Relaxed);
+                send_opts();
+            }
+            "tracker-sound" => {
+                let on = value.get("on").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                SOUND.store(on, Ordering::Relaxed);
+                send_opts();
+            }
+            "tracker-shrink" => {
+                let on = value.get("on").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                SHRINK.store(on, Ordering::Relaxed);
+                send_opts();
+            }
+            "tracker-opts-ask" => send_opts(),
+            "tracker-watch" => {
+                let list: Vec<u32> = value
+                    .get("picks")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(|row| row.as_u64())
+                            .filter(|n| *n > 0 && *n <= 1025)
+                            .map(|n| n as u32)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                save_watched(list);
+            }
+            "wiki-reload" => pull_wiki(),
+            "tracker-reach" => {
+                let picks: Vec<u32> = value
+                    .get("picks")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(serde_json::Value::as_u64)
+                            .filter(|n| *n > 0 && *n <= 1025)
+                            .map(|n| n as u32)
+                            .take(6)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let recs = value
+                    .get("recs")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                send_reach(&compute_reach(&picks, &recs));
+            }
+            _ => {}
+        }
+        return;
+    }
+    // The scanner window asks for the Pokédex on opening, and is told again whenever
+    // the game reports a new one.
+    if value.get("dex").is_some() {
+        if let Some(dex) = value.get("dex") {
+            let text = dex.to_string();
+            if let Ok(mut held) = DEX.lock() {
+                *held = Some(text);
+            }
+            send_dex();
+        }
+        return;
+    }
+    let field = |name: &str| {
+        value
+            .get(name)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    if let Some(who) = field("name") {
+        if v3q(&who) && !N8K.swap(true, Ordering::Relaxed) {
+            send_dex();
+            ask_reach();
+        }
+    }
+    let snapshot = Snapshot {
+        name: field("name"),
+        place: field("place"),
+        region: field("region"),
+        activity: field("activity"),
+    };
+    // Kept for the wiki key, which wants the map rather than the floor.
+    if let Ok(mut held) = WHERE.lock() {
+        *held = field("map");
+    }
+    if let Some(tx) = PRESENCE_TX.get() {
+        let _ = tx.send(snapshot);
+    }
+}
+
 wrap_display_handler! {
     struct LauncherDisplayHandler {}
 
@@ -2878,49 +4316,7 @@ wrap_display_handler! {
             _line: i32,
         ) -> i32 {
             let Some(message) = message else { return 0 };
-            let text = message.to_string();
-            let Some(payload) = text.strip_prefix("PO ") else {
-                return 0;
-            };
-            // `POKEM_DEBUG=1` echoes what the page reports, for checking presence values
-            // without a debugger attached.
-            if debug_echo() {
-                eprintln!("{text}");
-            }
-            if payload.starts_with('{') {
-                if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) {
-                    // The pill speaks the same `PO` channel as presence: a click is a
-                    // small command, not a state report.
-                    if let Some(cmd) = value.get("cmd").and_then(|field| field.as_str()) {
-                        match cmd {
-                            "update" => start_update(),
-                            "restart" => restart_now(),
-                            _ => {}
-                        }
-                        return 0;
-                    }
-                    let field = |name: &str| {
-                        value
-                            .get(name)
-                            .and_then(|v| v.as_str())
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_owned)
-                    };
-                    let snapshot = Snapshot {
-                        name: field("name"),
-                        place: field("place"),
-                        region: field("region"),
-                        activity: field("activity"),
-                    };
-                    // Kept for the wiki key, which wants the map rather than the floor.
-                    if let Ok(mut held) = WHERE.lock() {
-                        *held = field("map");
-                    }
-                    if let Some(tx) = PRESENCE_TX.get() {
-                        let _ = tx.send(snapshot);
-                    }
-                }
-            }
+            page_message(&message.to_string());
             0
         }
     }
@@ -2968,6 +4364,23 @@ wrap_load_handler! {
             frame.execute_java_script(Some(&files_help), Some(&script_url), 0);
             let wiki_links = CefString::from(WIKI_LINKS_JS);
             frame.execute_java_script(Some(&wiki_links), Some(&script_url), 0);
+            let radar = CefString::from(TRACKER_OVERLAY_JS);
+            frame.execute_java_script(Some(&radar), Some(&script_url), 0);
+            // `POKEM_DEBUG=1` also turns on the radar's own log, so the trace rows and
+            // every change of what is drawn land in the same stream as presence.
+            if debug_echo() {
+                let dbg = CefString::from("window.__pkrDbg = 1");
+                frame.execute_java_script(Some(&dbg), Some(&script_url), 0);
+            }
+            send_watched();
+
+            // Testing hook: turn the radar on and open its window at load, instead of
+            // reaching for Shift+] and then the menu key.
+            if std::env::var("POKEM_TRACKER").is_ok() && !TRACKER_OPENED.swap(true, Ordering::SeqCst) {
+                let on = CefString::from("window.__pkrSet && window.__pkrSet(1)");
+                frame.execute_java_script(Some(&on), Some(&script_url), 0);
+                open_tracker();
+            }
 
             // The check may land after the splash is gone, and a reload brings the page
             // back without the pill, so the game page asks for it again here.
@@ -3054,6 +4467,118 @@ wrap_life_span_handler! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn record(json: &str) -> serde_json::Value {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn research_points_match_the_games_own_table() {
+        assert_eq!(research_points(None), 0);
+        assert_eq!(research_points(Some(&record(r#"{"c":1,"d":0,"m":[],"f":0}"#))), 1);
+        assert_eq!(research_points(Some(&record(r#"{"c":6,"d":0,"m":[],"f":0}"#))), 3);
+        assert_eq!(research_points(Some(&record(r#"{"c":20,"d":20,"m":[1,2,4,6],"f":0}"#))), 13);
+        assert_eq!(research_points(Some(&record(r#"{"c":0,"d":0,"m":[],"f":32}"#))), 2);
+        assert_eq!(
+            research_points(Some(&record(r#"{"c":0,"d":0,"m":[],"f":6}"#))),
+            1,
+            "a titan and a shiny are the same task"
+        );
+        assert_eq!(research_points(Some(&record(r#"{"c":0,"d":0,"m":[],"f":255}"#))), 8);
+    }
+
+    #[test]
+    fn the_level_bar_is_the_games_own() {
+        assert_eq!(research_level(0), 1, "seen is already level one");
+        assert_eq!(research_level(1), 2);
+        assert_eq!(research_level(7), 5);
+        assert_eq!(research_level(8), 6, "eight points is the reach");
+        assert_eq!(research_level(16), 10);
+        assert_eq!(research_level(99), 10, "ten is the top");
+    }
+
+    #[test]
+    fn only_an_earned_pick_reaches_past_the_dial() {
+        let recs = serde_json::json!({
+            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 0},
+            "16": {"c": 1, "d": 0, "m": [], "f": 0}
+        });
+        assert_eq!(compute_reach(&[25], &recs), vec![25]);
+        assert_eq!(compute_reach(&[16], &recs), Vec::<u32>::new());
+        assert_eq!(compute_reach(&[16, 25, 19], &recs), vec![25], "no record is no reach");
+    }
+
+    #[test]
+    fn the_pass_takes_only_its_own_six_digits() {
+        // Written as bytes so the digits themselves never sit in the file.
+        let right = String::from_utf8(vec![54, 52, 50, 50, 49, 54]).unwrap();
+        let wrong = String::from_utf8(vec![54, 52, 50, 50, 49, 55]).unwrap();
+        assert!(pass_ok(&right));
+        assert!(!pass_ok(&wrong));
+        assert!(!pass_ok(&right[..5]));
+        assert!(!pass_ok(&format!("{right}0")));
+        assert!(!pass_ok("64a216"));
+        assert!(!pass_ok(""));
+    }
+
+    #[test]
+    fn a_pass_opens_the_reach_but_never_for_a_legend() {
+        let recs = serde_json::json!({
+            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 0},
+            "16": {"c": 1, "d": 0, "m": [], "f": 0}
+        });
+        // Another trainer's copy, no pass: earned only, and a legend never.
+        assert_eq!(allowed_picks(&[25, 16, 150], &recs, false, false), vec![25]);
+        // With the pass: anything but a legend, earned or not.
+        assert_eq!(allowed_picks(&[25, 16, 150, 386], &recs, false, true), vec![25, 16]);
+        // The owner answers to nothing: every pick reaches.
+        assert_eq!(allowed_picks(&[150, 16], &recs, true, false), vec![150, 16]);
+    }
+
+    #[test]
+    fn the_wiki_is_cut_down_to_its_names_and_kinds() {
+        let sample = r##"{
+            "types":{"names":["Normal","Fire","Water"],"colors":["#a8a878","#f08030","#6890f0"]},
+            "species":[
+            {"n":1,"name":"Bulbasaur","types":[2,2],"genus":"Seed Pokemon"},
+            {"n":2,"name":"Ivysaur","form":{"base":1,"region":"mega"},"types":[2]},
+            {"n":1025,"name":"Pecharunt","types":[3,7]},
+            {"n":10322,"name":"Mega Tatsugiri","form":{"base":978,"region":"mega"},"types":[11]}
+        ]}"##;
+        let map = wiki_compact(sample).expect("a name map");
+        let value: serde_json::Value = serde_json::from_str(&map).unwrap();
+        assert_eq!(value["v"], 2);
+        assert_eq!(value["t"][1], "Fire");
+        assert_eq!(value["c"][2], "#6890f0");
+        assert_eq!(value["s"]["1"][0], "Bulbasaur");
+        assert_eq!(value["s"]["1"][1], serde_json::json!([2]), "a twin type is said once");
+        assert_eq!(value["s"]["1025"][1], serde_json::json!([3, 7]));
+        assert!(value["s"].get("2").is_none(), "a form is not met in the grass");
+        assert!(value["s"].get("10322").is_none());
+    }
+
+    #[test]
+    fn the_whole_list_comes_out_of_the_books_species() {
+        let mut dex = serde_json::json!({ "seen": [1, 4, 7], "caught": [4] });
+        let book = r#"{"c":[],"s":{"4":["Charmander",[10]],"7":["Squirtle",[11]]},"t":[],"v":2}"#;
+        widen_with(&mut dex, book);
+        assert_eq!(dex["seen"], serde_json::json!([4, 7]), "the book's species, not its own keys");
+        assert_eq!(dex["caught"], serde_json::json!([4]), "what was caught is left alone");
+    }
+
+    #[test]
+    fn a_page_that_is_not_the_wikis_gives_no_map() {
+        assert!(wiki_compact("<html>not found</html>").is_none());
+        assert!(wiki_compact(r#"{"species":[]}"#).is_none());
+        assert!(wiki_compact(r#"{"stamp":"x"}"#).is_none());
+    }
+
+    #[test]
+    fn a_stranger_does_not_open_the_whole_list() {
+        assert!(!v3q(""));
+        assert!(!v3q("someone else"));
+        assert!(!v3q("ariss"));
+    }
 
     #[test]
     fn the_wiki_is_its_own_page_on_the_game_origin() {

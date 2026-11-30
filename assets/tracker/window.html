@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PokeScanner</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    overflow: hidden;
+    background-color: #fbf9f2;
+    background-image:
+      radial-gradient(circle at 100% 0%, rgba(98, 109, 180, .10) 0%, transparent 40%),
+      radial-gradient(circle at 0% 100%, rgba(245, 158, 11, .07) 0%, transparent 40%),
+      linear-gradient(to right, rgba(98, 109, 180, .035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(98, 109, 180, .035) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+    font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+    color: #1e2437;
+  }
+
+  .win {
+    --paper: #fbf9f2;
+    --cream: #f4f0e6;
+    --card: #ffffff;
+    --ink: #1e2437;
+    --muted: #6b7189;
+    --line: #dfdacb;
+    --hair: #ece7d9;
+    --peri: #626db4;
+    --peri-deep: #495499;
+    --gold: #f59e0b;
+    --amber: #d97706;
+    --emerald: #10b981;
+
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  /* ---------- header ---------- */
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px 11px 18px;
+    background: rgba(255, 255, 255, .9);
+    border-bottom: 1px solid var(--line);
+    user-select: none;
+  }
+  /* The window carries the system title bar, which is the close. */
+  .mark {
+    width: 34px; height: 34px;
+    display: grid; place-items: center;
+    border-radius: 11px;
+    background: var(--peri);
+    box-shadow: 0 5px 12px -2px rgba(98, 109, 180, .45);
+  }
+  .word {
+    font: 700 18px/1 system-ui, 'Segoe UI', sans-serif;
+    letter-spacing: -.02em;
+    color: #151824;
+  }
+  .word em { font-style: normal; color: var(--amber); }
+  .ver {
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: rgba(98, 109, 180, .1);
+    border: 1px solid rgba(98, 109, 180, .2);
+    color: var(--peri);
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    padding: 4px 9px;
+    border-radius: 8px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #047857;
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .live i {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--emerald);
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, .18);
+  }
+  .count {
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: #fef3c7;
+    border: 1px solid #fcd34d;
+    color: #92400e;
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+
+  /* ---------- intro ---------- */
+  .intro {
+    padding: 15px 18px 0;
+  }
+  .kicker {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 5px;
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--peri);
+  }
+  .kicker b { color: var(--amber); }
+  .intro h1 {
+    margin: 0;
+    font: 700 25px/1.1 system-ui, 'Segoe UI', sans-serif;
+    letter-spacing: -.02em;
+    color: #151824;
+  }
+  .intro p {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  /* ---------- body ---------- */
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr 292px;
+    gap: 14px;
+    padding: 13px 18px 0;
+  }
+
+  .pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, .04),
+      0 10px 24px -14px rgba(15, 23, 42, .25);
+    overflow: hidden;
+  }
+  .pane-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--hair);
+    background: #fbfaf5;
+  }
+  .pane-head b {
+    display: flex;
+    align-items: center;
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--peri);
+  }
+  .pane-head b::before {
+    content: '';
+    width: 6px; height: 6px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: var(--peri);
+  }
+  .body .pane:last-child .pane-head b { color: var(--amber); }
+  .body .pane:last-child .pane-head b::before { background: var(--gold); }
+  .pane-head span {
+    margin-left: auto;
+    font: 600 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .06em;
+    color: #9aa0b8;
+  }
+
+  /* search */
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 11px;
+    padding: 0 12px;
+    height: 34px;
+    border: 1px solid #b2b6d0;
+    border-radius: 999px;
+    background: #fcfbf7;
+    box-shadow: inset 0 1px 3px rgba(43, 48, 86, .15);
+  }
+  .search svg { flex: none; opacity: .5; }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font: 500 12px/1 system-ui, 'Segoe UI', sans-serif;
+    color: var(--ink);
+  }
+  .search input::placeholder { color: #8c90a8; }
+
+  /* type chips */
+  .kinds {
+    display: flex;
+    gap: 5px;
+    margin: 0 11px 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  }
+  .kinds::-webkit-scrollbar { height: 0; }
+  .chip {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 9px;
+    border: 1px solid var(--hair);
+    border-radius: 999px;
+    background: #fff;
+    font: 600 10px/1 system-ui, 'Segoe UI', sans-serif;
+    color: #9aa0b8;
+    cursor: pointer;
+    opacity: .55;
+    transition: opacity .15s, border-color .15s, box-shadow .15s;
+  }
+  .chip i {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--tc);
+  }
+  .chip.on {
+    opacity: 1;
+    color: var(--ink);
+    border-color: var(--tc);
+    box-shadow: inset 0 0 0 1px var(--tc);
+  }
+
+  .list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 11px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent 100%);
+    scrollbar-width: none;
+  }
+  .list::-webkit-scrollbar { width: 0; }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--hair);
+    border-radius: 10px;
+    background: #fff;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .row:hover {
+    border-color: rgba(98, 109, 180, .45);
+    box-shadow: 0 3px 10px -4px rgba(98, 109, 180, .4);
+  }
+  .no {
+    flex: none;
+    width: 34px;
+    font: 700 10px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    color: #9aa0b8;
+    letter-spacing: .02em;
+  }
+  .types {
+    display: inline-flex;
+    gap: 3px;
+    flex: none;
+  }
+  .tdot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--tc);
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, .1);
+  }
+  .row .nm {
+    font: 600 13px/1 system-ui, 'Segoe UI', sans-serif;
+    color: var(--ink);
+  }
+  .caught {
+    margin-left: 2px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #047857;
+    font: 700 8px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .add {
+    margin-left: auto;
+    width: 24px; height: 24px;
+    display: grid; place-items: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--ink);
+    font: 700 13px/1 system-ui, 'Segoe UI', sans-serif;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+    cursor: pointer;
+    transition: border-color .15s, color .15s, transform .1s;
+  }
+  .add:hover { border-color: var(--gold); color: var(--amber); }
+  .add:active { transform: scale(.9); }
+
+  /* ---------- watching ---------- */
+  .watched {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
+  }
+  .pick .mk {
+    flex: none;
+    width: 26px; height: 26px;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: var(--pin, #f59e0b);
+    border: 1px solid rgba(15, 23, 42, .2);
+    color: var(--pin-ink, #451a03);
+    font: 700 11px/1 system-ui, 'Segoe UI', sans-serif;
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, .42),
+      inset 0 1px 0 rgba(255, 255, 255, .55),
+      0 1px 3px rgba(15, 23, 42, .25);
+  }
+  .watched .pick:nth-child(2) .mk { --pin: #22c55e; --pin-ink: #052e16; }
+  .watched .pick:nth-child(3) .mk { --pin: #06b6d4; --pin-ink: #083344; }
+  .watched .pick:nth-child(4) .mk { --pin: #3b82f6; --pin-ink: #ffffff; }
+  .watched .pick:nth-child(5) .mk { --pin: #a855f7; --pin-ink: #ffffff; }
+  .watched .pick:nth-child(6) .mk { --pin: #f43f5e; --pin-ink: #ffffff; }
+  .pick .nm { font: 600 13px/1 system-ui, 'Segoe UI', sans-serif; }
+  .pick .no { width: auto; margin-left: 2px; }
+  .pick.empty {
+    background: #fcfbf7;
+    border-style: dashed;
+    border-color: #e0dac9;
+    box-shadow: none;
+  }
+  .pick.empty .mk {
+    background: transparent;
+    border: 1.5px dashed var(--pin, #d6cfbc);
+    color: var(--pin, #c9c2af);
+    box-shadow: none;
+    opacity: .5;
+  }
+  .pick.empty .nm {
+    color: #b6af9d;
+    font-weight: 500;
+  }
+  .x {
+    margin-left: auto;
+    width: 22px; height: 22px;
+    display: grid; place-items: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--muted);
+    font: 700 12px/1 system-ui, 'Segoe UI', sans-serif;
+    cursor: pointer;
+    transition: border-color .15s, color .15s;
+  }
+  .x:hover { border-color: #fca5a5; color: #b91c1c; }
+
+  .empty {
+    padding: 14px 10px;
+    border: 1px dashed #d6d3c5;
+    border-radius: 10px;
+    text-align: center;
+    font-size: 11.5px;
+    color: #9aa0b8;
+  }
+
+  /* ---------- legend ---------- */
+  .legend {
+    margin-top: auto;
+    padding: 9px 10px;
+    border-top: 1px solid var(--hair);
+  }
+  .legend b {
+    display: block;
+    font: 700 8.5px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: #9aa0b8;
+    margin-bottom: 7px;
+  }
+  .words {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  .words span {
+    text-align: center;
+    padding: 3px 4px;
+    border-radius: 6px;
+    border: 1px solid;
+    font: 700 8px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+  .words .w1 { background: #fee2e2; border-color: #f28d77; color: #9a3412; }
+  .words .w2 { background: #ffedd5; border-color: #fdba74; color: #b45309; }
+  .words .w3 { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
+  .words .w4 { background: #eef2ff; border-color: #b4bdea; color: #4338ca; }
+  .words .w5 { background: #e8eefc; border-color: #9db4e4; color: #33528c; }
+  .words .w6 { background: #e2e9f9; border-color: #8a9cd0; color: #2b3d6b; }
+
+  /* ---------- options ---------- */
+  .opts {
+    padding: 10px;
+    border-top: 1px solid var(--hair);
+    background: #fbfaf5;
+    display: grid;
+    gap: 8px;
+  }
+  .opt {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font: 600 12px/1.2 system-ui, 'Segoe UI', Roboto, sans-serif;
+    color: #2b2d42;
+  }
+  .opt .tog {
+    margin-left: auto;
+    width: 36px; height: 20px;
+    border-radius: 999px;
+    border: 1px solid #cfc8b6;
+    background: #e7e2d4;
+    position: relative;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .16);
+    transition: background .16s, border-color .16s;
+  }
+  .opt .tog i {
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+    transition: left .16s;
+  }
+  .opt .tog.on {
+    background: var(--peri);
+    border-color: var(--peri-deep);
+  }
+  .opt .tog.on i { left: 18px; }
+
+  /* ---------- footer ---------- */
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 18px;
+    border-top: 1px solid var(--line);
+    background: #fff;
+  }
+  .foot span {
+    font: 600 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: #9aa0b8;
+  }
+  .foot span b { color: #2b2d42; font-weight: 700; }
+  .ghost {
+    margin-left: auto;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--ink);
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+    cursor: pointer;
+    transition: border-color .15s, color .15s, transform .1s;
+  }
+  .ghost:hover { border-color: var(--gold); color: var(--amber); }
+  .ghost:active { transform: scale(.96); }
+  .acts { margin-left: auto; display: flex; gap: 8px; }
+  .acts .ghost { margin-left: 0; }
+  .ghost[disabled] { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+
+<div class="win">
+
+  <div class="top">
+    <div class="mark">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none">
+        <circle cx="8" cy="8" r="6.2" stroke="#fff" stroke-width="1.3" opacity=".55"/>
+        <circle cx="8" cy="8" r="3.4" stroke="#fff" stroke-width="1.3" opacity=".85"/>
+        <path d="M8 8 L8 1.6" stroke="#fde68a" stroke-width="1.4" stroke-linecap="round"/>
+        <circle cx="11.6" cy="5.2" r="1.5" fill="#fde68a"/>
+      </svg>
+    </div>
+    <div class="word">Poke<em>Scanner</em></div>
+    <div class="ver" id="ver">v0.3.3</div>
+    <div class="live"><i></i>Radar live</div>
+    <div class="count" id="count">0 watching</div>
+  </div>
+
+  <div class="intro">
+    <p class="kicker">Radar filter · <b id="kicker">0 of 6 slots</b></p>
+    <h1>What should the radar watch?</h1>
+    <p>Anything you don't pick here stays off the dial.</p>
+  </div>
+
+  <div class="body">
+
+    <div class="pane">
+      <div class="pane-head">
+        <b>Seen</b>
+        <span id="seen-count">0 species</span>
+      </div>
+
+      <div class="search">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+          <circle cx="6" cy="6" r="4.4" stroke="#2b2d42" stroke-width="1.5"/>
+          <path d="M9.4 9.4 L12.6 12.6" stroke="#2b2d42" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <input id="q" type="text" placeholder="Search a species" autocomplete="off" spellcheck="false">
+      </div>
+
+      <div class="kinds" id="kinds"></div>
+
+      <div class="list" id="list"></div>
+    </div>
+
+    <div class="pane">
+      <div class="pane-head">
+        <b>Watching</b>
+        <span id="watch-count">0 of 6</span>
+      </div>
+
+      <div class="watched" id="watched"></div>
+
+      <div class="legend">
+        <b>Distance words</b>
+        <div class="words">
+          <span class="w1">Burning</span>
+          <span class="w2">Hot</span>
+          <span class="w3">Warm</span>
+          <span class="w4">Cool</span>
+          <span class="w5">Cold</span>
+          <span class="w6">Freezing</span>
+        </div>
+      </div>
+
+      <div class="opts">
+        <div class="opt" id="opt-sound">Sound <span class="tog on" id="tog-sound"><i></i></span></div>
+        <div class="opt" id="opt-shiny">Only shinies <span class="tog" id="tog-shiny"><i></i></span></div>
+        <div class="opt" id="opt-shrink">Shrink to the dial when idle <span class="tog on" id="tog-shrink"><i></i></span></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="foot">
+    <span>Seen <b id="f-seen">0</b></span>
+    <span>Caught <b id="f-caught">0</b></span>
+    <div class="acts">
+      <button class="ghost" type="button" id="reload">Reload species</button>
+      <button class="ghost" type="button" id="clear">Clear all</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // The page cannot reach the launcher any other way than the `PO` console channel.
+  var names = {};
+  var seen = [];
+  var caught = {};
+  var picks = [];
+  var rows = {};
+  // The wiki's own type table and each species' types, so the list can be narrowed
+  // by kind. Chosen kinds add up (a species shows if it has any of them).
+  var kinds = [];
+  var kindColors = [];
+  var dexTypes = {};
+  var chosen = {};
+
+  var MARKS = ['\u25CF', '\u25B2', '\u25C6', '\u25CF', '\u25B2', '\u25C6'];
+
+  function send(message) {
+    console.log('PO ' + JSON.stringify(message));
+  }
+
+  function pad(n) {
+    var s = String(n);
+    while (s.length < 3) s = '0' + s;
+    return s;
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  function nameOf(n) {
+    return names[n] || ('No. ' + n);
+  }
+
+  function typeDots(n) {
+    var t = dexTypes[n] || [];
+    var html = '';
+    for (var i = 0; i < t.length; i++) {
+      html += '<i class="tdot" style="--tc:' + (kindColors[t[i]] || '#8c90a8') + '" title="' +
+        esc(kinds[t[i]] || '') + '"></i>';
+    }
+    return html ? '<span class="types">' + html + '</span>' : '';
+  }
+
+  // Only the kinds that appear among what has been seen, so the row stays short.
+  function buildKinds() {
+    var box = document.getElementById('kinds');
+    if (!box) return;
+    var present = {};
+    for (var i = 0; i < seen.length; i++) {
+      var t = dexTypes[seen[i]] || [];
+      for (var j = 0; j < t.length; j++) present[t[j]] = 1;
+    }
+    var keys = Object.keys(present).map(Number).sort(function (a, b) { return a - b; })
+      .filter(function (k) { return kinds[k] && kinds[k] !== '???'; });
+    box.textContent = '';
+    box.style.display = keys.length ? '' : 'none';
+    for (var k = 0; k < keys.length; k++) {
+      var idx = keys[k];
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip' + (chosen[idx] ? ' on' : '');
+      chip.style.setProperty('--tc', kindColors[idx] || '#8c90a8');
+      chip.dataset.t = idx;
+      chip.innerHTML = '<i></i>' + esc(kinds[idx] || '?');
+      box.appendChild(chip);
+    }
+  }
+
+  function buildList() {
+    var list = document.getElementById('list');
+    list.textContent = '';
+    rows = {};
+    buildKinds();
+    if (!seen.length) {
+      list.innerHTML = '<div class="empty">Nothing seen yet. Walk the game and come back.</div>';
+      document.getElementById('seen-count').textContent = '0 species';
+      return;
+    }
+    var frag = document.createDocumentFragment();
+    var sorted = seen.slice().sort(function (a, b) { return a - b; });
+    for (var i = 0; i < sorted.length; i++) {
+      var n = sorted[i];
+      var row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = '<span class="no">' + pad(n) + '</span>' +
+        typeDots(n) +
+        '<span class="nm">' + esc(nameOf(n)) + '</span>' +
+        (caught[n] ? '<span class="caught">caught</span>' : '') +
+        '<button class="add" type="button" data-n="' + n + '">+</button>';
+      rows[n] = row;
+      frag.appendChild(row);
+    }
+    list.appendChild(frag);
+    filter();
+  }
+
+  function filter() {
+    var q = document.getElementById('q').value.trim().toLowerCase();
+    var want = [];
+    for (var k in chosen) if (chosen[k]) want.push(Number(k));
+    var shown = 0;
+    for (var n in rows) {
+      var text = !q ||
+        String(n).indexOf(q) === 0 ||
+        pad(n).indexOf(q) === 0 ||
+        nameOf(n).toLowerCase().indexOf(q) >= 0;
+      var types = dexTypes[n] || [];
+      var typed = !want.length || types.some(function (t) { return want.indexOf(t) >= 0; });
+      var ok = text && typed;
+      rows[n].style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    }
+    document.getElementById('seen-count').textContent = (q || want.length)
+      ? shown + ' of ' + seen.length
+      : seen.length + ' species';
+  }
+
+  function renderWatch() {
+    var box = document.getElementById('watched');
+    var html = '';
+    for (var i = 0; i < 6; i++) {
+      var n = picks[i];
+      if (n) {
+        html += '<div class="pick"><i class="mk">' + MARKS[i] + '</i>' +
+          '<span class="nm">' + esc(nameOf(n)) + '</span>' +
+          '<span class="no">#' + pad(n) + '</span>' +
+          '<button class="x" type="button" data-i="' + i + '">\u00D7</button></div>';
+      } else {
+        html += '<div class="pick empty"><i class="mk">' + MARKS[i] + '</i>' +
+          '<span class="nm">Empty slot</span></div>';
+      }
+    }
+    box.innerHTML = html;
+    var used = picks.length;
+    document.getElementById('watch-count').textContent = used + ' of 6';
+    document.getElementById('kicker').textContent = used + ' of 6 slots';
+    document.getElementById('count').textContent = used + ' watching';
+  }
+
+  function commit() {
+    renderWatch();
+    send({ cmd: 'tracker-watch', picks: picks });
+  }
+
+  document.getElementById('list').addEventListener('click', function (e) {
+    var button = e.target.closest('.add');
+    if (!button) return;
+    var n = Number(button.dataset.n);
+    if (!n || picks.indexOf(n) >= 0 || picks.length >= 6) return;
+    picks.push(n);
+    commit();
+  });
+
+  document.getElementById('watched').addEventListener('click', function (e) {
+    var button = e.target.closest('.x');
+    if (!button) return;
+    var i = Number(button.dataset.i);
+    if (isNaN(i)) return;
+    picks.splice(i, 1);
+    commit();
+  });
+
+  document.getElementById('q').addEventListener('input', filter);
+
+  document.getElementById('kinds').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    var t = Number(chip.dataset.t);
+    if (isNaN(t)) return;
+    if (chosen[t]) delete chosen[t];
+    else chosen[t] = 1;
+    chip.classList.toggle('on', !!chosen[t]);
+    filter();
+  });
+
+  // The three rows, each its own switch. The window only flips the look and tells the
+  // launcher; what the launcher answers is what the dial obeys.
+  function switchRow(rowId, togId, cmd) {
+    var row = document.getElementById(rowId);
+    var tog = document.getElementById(togId);
+    if (!row || !tog) return;
+    row.addEventListener('click', function () {
+      var on = !tog.classList.contains('on');
+      tog.classList.toggle('on', on);
+      send({ cmd: cmd, on: on });
+    });
+  }
+  switchRow('opt-shiny', 'tog-shiny', 'tracker-shiny');
+  switchRow('opt-sound', 'tog-sound', 'tracker-sound');
+  switchRow('opt-shrink', 'tog-shrink', 'tracker-shrink');
+
+  function setTog(id, on) {
+    var tog = document.getElementById(id);
+    if (tog) tog.classList.toggle('on', !!on);
+  }
+
+  // The launcher's word on all three, and what the rows show when the window reopens.
+  window.__pkrOpts = function (shiny, sound, shrink) {
+    setTog('tog-shiny', shiny);
+    setTog('tog-sound', sound);
+    setTog('tog-shrink', shrink);
+  };
+
+  // No field for it: the six digits typed anywhere in the window are the pass. The
+  // window never checks them itself, it only passes them on, so nothing here says what
+  // they are. The launcher answers when it takes them.
+  var typed = '';
+  document.addEventListener('keydown', function (e) {
+    if (!/^[0-9]$/.test(e.key)) return;
+    typed = (typed + e.key).slice(-6);
+    if (typed.length < 6) return;
+    var code = typed.split('').map(Number);
+    typed = '';
+    var q = document.getElementById('q');
+    if (q.value.slice(-6) === code.join('')) {
+      q.value = q.value.slice(0, -6);
+      filter();
+    }
+    send({ cmd: 'tracker-pass', k: code });
+  });
+
+  window.__pkrPass = function (on) {
+    if (!on) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ac = new Ctx(), at = ac.currentTime;
+      [880, 1320].forEach(function (hz, i) {
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine';
+        o.frequency.value = hz;
+        g.gain.setValueAtTime(0.0001, at + i * 0.12);
+        g.gain.exponentialRampToValueAtTime(0.2, at + i * 0.12 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + i * 0.12 + 0.16);
+        o.connect(g);
+        g.connect(ac.destination);
+        o.start(at + i * 0.12);
+        o.stop(at + i * 0.12 + 0.18);
+      });
+    } catch (err) {}
+  };
+
+  document.getElementById('clear').addEventListener('click', function () {
+    picks = [];
+    commit();
+  });
+
+  document.getElementById('reload').addEventListener('click', function () {
+    send({ cmd: 'wiki-reload' });
+  });
+
+  window.__pkrDex = function (dex) {
+    seen = (dex && dex.seen ? dex.seen : []).slice();
+    caught = {};
+    (dex && dex.caught ? dex.caught : []).forEach(function (n) { caught[n] = 1; });
+    document.getElementById('f-seen').textContent = seen.length;
+    document.getElementById('f-caught').textContent = Object.keys(caught).length;
+    buildList();
+  };
+
+  window.__pkrWiki = function (book) {
+    names = {};
+    kinds = [];
+    kindColors = [];
+    dexTypes = {};
+    if (book && book.v === 2 && book.s) {
+      kinds = (book.t || []).slice();
+      kindColors = (book.c || []).slice();
+      for (var key in book.s) {
+        var row = book.s[key];
+        names[key] = row[0];
+        dexTypes[key] = row[1] || [];
+      }
+    } else if (book) {
+      // An older flat name list, kept usable, just without types.
+      names = book;
+    }
+    buildList();
+    renderWatch();
+  };
+
+  window.__pkrWatch = function (list) {
+    picks = (list || []).slice(0, 6);
+    renderWatch();
+  };
+
+  window.__pkrVer = function (version) {
+    document.getElementById('ver').textContent = 'v' + version;
+  };
+
+  renderWatch();
+  send({ cmd: 'tracker-hello' });
+</script>
+
+</body>
+</html>
