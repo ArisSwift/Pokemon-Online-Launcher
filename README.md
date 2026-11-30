@@ -14,6 +14,19 @@ I built it for myself. It works, so it is here.
 - Shows your trainer, place and region on Discord while you play.
 - Explains which game files the site wants when its first screen asks for them.
 - Shows a local page when the site is down, instead of a Chromium error.
+- Has a scanner for the Pokemon you are hunting.
+
+## The scanner
+
+There is a radar for hunting with. Press `Shift+]` in the game and a small pod appears in the corner, keeping an eye on the Pokemon you care about. The menu key on the pod opens the picker.
+
+- Pick up to six Pokemon you have seen. Each gets its own colour, and the dial marks it in that colour.
+- Anything of yours close by is a dot on the dial. Anything past it is an arc on the outer ring, pointing the way it lies.
+- The picker searches your Pokedex by name or number and filters by type. There is a switch for shinies only.
+- The pod makes a soft note when one of yours comes into range, and a brighter one when it is shiny.
+- With nothing around, the pod folds down to just the dial until something shows up.
+
+The picker remembers your six between launches.
 
 ## What it does not do
 
