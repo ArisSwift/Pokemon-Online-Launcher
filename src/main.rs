@@ -3482,8 +3482,9 @@ fn close_tracker() {
 fn send_dex() {
     let raw = DEX.lock().ok().and_then(|held| held.clone());
     // The account this launcher was made for sees the whole list, so it does not have
-    // to wait for a save to be loaded before the window has something to pick from.
-    let widened = N8K.load(Ordering::Relaxed);
+    // to wait for a save to be loaded before the window has something to pick from. A
+    // pass does the same for a friend's copy, with the legends left out.
+    let widened = N8K.load(Ordering::Relaxed) || PASS.load(Ordering::Relaxed);
     let mut dex = match raw {
         Some(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
             Ok(dex) => dex,
@@ -3503,17 +3504,19 @@ fn send_dex() {
     frame.execute_java_script(Some(&script), None, 0);
 }
 
-/// Every species the wiki knows, in place of the ones this save has met.
+/// Every species the wiki knows, in place of the ones this save has met. A pass shows
+/// the whole list too, but the legends stay out of it: they are never anyone else's to
+/// hunt.
 fn widen(dex: &mut serde_json::Value) {
     let Some(names) = WIKI_NAMES.lock().ok().and_then(|held| held.clone()) else {
         return;
     };
-    widen_with(dex, &names);
+    widen_with(dex, &names, !N8K.load(Ordering::Relaxed));
 }
 
 /// The species live under `s` in the book the window reads (`{v,t,c,s}`), not at the
 /// top of it, so the top level's own keys are never numbers.
-fn widen_with(dex: &mut serde_json::Value, names: &str) {
+fn widen_with(dex: &mut serde_json::Value, names: &str, without_legends: bool) {
     let Ok(book) = serde_json::from_str::<serde_json::Value>(names) else {
         return;
     };
@@ -3523,6 +3526,7 @@ fn widen_with(dex: &mut serde_json::Value, names: &str) {
     let mut list: Vec<u32> = map
         .keys()
         .filter_map(|key| key.parse::<u32>().ok())
+        .filter(|n| !without_legends || !LEGENDARY_DEX.contains(n))
         .collect();
     list.sort_unstable();
     if let Some(obj) = dex.as_object_mut() {
@@ -3648,6 +3652,8 @@ fn unlock_pass(code: &str) -> bool {
         let _ = std::fs::write(pass_file(), T9P);
         send_pass();
     }
+    // The window may be open right now, and the whole list is what the pass just bought.
+    send_dex();
     ask_reach();
     true
 }
@@ -4561,9 +4567,23 @@ mod tests {
     fn the_whole_list_comes_out_of_the_books_species() {
         let mut dex = serde_json::json!({ "seen": [1, 4, 7], "caught": [4] });
         let book = r#"{"c":[],"s":{"4":["Charmander",[10]],"7":["Squirtle",[11]]},"t":[],"v":2}"#;
-        widen_with(&mut dex, book);
+        widen_with(&mut dex, book, false);
         assert_eq!(dex["seen"], serde_json::json!([4, 7]), "the book's species, not its own keys");
         assert_eq!(dex["caught"], serde_json::json!([4]), "what was caught is left alone");
+    }
+
+    #[test]
+    fn a_pass_shows_the_whole_list_but_never_a_legend() {
+        let book = r#"{"c":[],"s":{"4":["Charmander",[10]],"150":["Mewtwo",[14]],"386":["Deoxys",[14]]},"t":[],"v":2}"#;
+        let mut dex = serde_json::json!({ "seen": [4] });
+        widen_with(&mut dex, book, true);
+        assert_eq!(dex["seen"], serde_json::json!([4]), "the legends are not in it");
+        widen_with(&mut dex, book, false);
+        assert_eq!(
+            dex["seen"],
+            serde_json::json!([4, 150, 386]),
+            "the owner still gets every one"
+        );
     }
 
     #[test]
