@@ -1012,6 +1012,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "box-shadow:0 0 0 1.5px #0d1019,0 0 9px var(--pin)}",
     "#pkr .blip .ping{position:absolute;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--pin);",
     "animation:pkrping 2.6s ease-out infinite}",
+    "#pkr .blip .n{position:absolute;left:6px;top:-8px;min-width:12px;height:12px;padding:0 2px;",
+    "display:none;place-items:center;border-radius:7px;background:#0d1019;color:var(--pin);",
+    "font:700 8px/1 system-ui,sans-serif;box-shadow:0 0 0 1px var(--pin),0 1px 3px rgba(0,0,0,.6)}",
     "@keyframes pkrping{0%{transform:scale(1);opacity:.9}70%{transform:scale(2.6);opacity:0}100%{opacity:0}}",
     "#pkr .rims{position:absolute;inset:0;pointer-events:none}",
     "#pkr .rims path{fill:none;stroke-width:5;stroke-linecap:round}",
@@ -1548,15 +1551,15 @@ const TRACKER_OVERLAY_JS: &str = r##"
           (MID + RIM * Math.sin(a + half)).toFixed(2)
       });
     }
-    // A herd stands on top of itself, and two dots in one pixel read as one dot. The
-    // first of a cluster keeps its true spot; the rest step onto a small ring around it,
-    // so five Eevee in a group look like five. The ring is nine pixels, just over a dot.
+    // A herd stands in one spot, so five dots land in the same pixel and read as one.
+    // Nothing is moved: a dot has to sit where the Pokemon really is. The ones that
+    // share a spot are filed under the first, and that one wears the count instead.
     for (var si = 1; si < blips.length; si++) {
       for (var sj = 0; sj < si; sj++) {
-        if (Math.abs(blips[si].x - blips[sj].x) < 9 && Math.abs(blips[si].y - blips[sj].y) < 9) {
-          var turn = 2.399963 * si;
-          blips[si].x = blips[sj].x + Math.cos(turn) * 9;
-          blips[si].y = blips[sj].y + Math.sin(turn) * 9;
+        if (blips[sj].same) continue;
+        if (Math.abs(blips[si].x - blips[sj].x) < 7 && Math.abs(blips[si].y - blips[sj].y) < 7) {
+          blips[sj].n = (blips[sj].n || 1) + 1;
+          blips[si].same = true;
           break;
         }
       }
@@ -1629,11 +1632,12 @@ const TRACKER_OVERLAY_JS: &str = r##"
     var live = {};
     for (var i = 0; i < state.blips.length; i++) {
       var b = state.blips[i];
+      if (b.same) continue;
       var el = nodes[b.id];
       if (!el) {
         el = document.createElement("div");
         el.className = b.rim ? "blip rim" : "blip";
-        el.innerHTML = '<span class="ping"></span><span class="dot"></span>';
+        el.innerHTML = '<span class="ping"></span><span class="dot"></span><span class="n"></span>';
         nodes[b.id] = el;
         blips.appendChild(el);
       }
@@ -1641,6 +1645,12 @@ const TRACKER_OVERLAY_JS: &str = r##"
       el.style.left = b.x + "px";
       el.style.top = b.y + "px";
       if (b.pin) el.style.setProperty("--pin", b.pin);
+      var badge = el.querySelector && el.querySelector(".n");
+      if (badge) {
+        var many = b.n || 1;
+        badge.textContent = many > 1 ? many : "";
+        badge.style.display = many > 1 ? "grid" : "none";
+      }
       el.style.transform = b.rot === undefined ? "" : "translate(-50%,-50%) rotate(" + b.rot + "deg)";
     }
     for (var id in nodes) {
