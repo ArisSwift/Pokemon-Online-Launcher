@@ -1022,6 +1022,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .cx,#pkr .cy{position:absolute;background:rgba(148,163,214,.16)}",
     "#pkr .cx{left:0;right:0;top:50%;height:1px}#pkr .cy{top:0;bottom:0;left:50%;width:1px}",
     "#pkr .sweep{position:absolute;inset:0;border-radius:50%;animation:pkrspin 2.6s linear infinite;",
+    // The sweep turns forever over a 3D scene. Without its own layer the browser re-rasterises
+    // the conic gradient every frame, which on a laptop chip was costing more than the game
+    // itself (measured: about a third of a core). Promoted, the turn is a transform the
+    // compositor does for free.
+    "will-change:transform;transform:translateZ(0);",
     "background:conic-gradient(from 0deg,rgba(214,224,245,.3) 0deg,rgba(214,224,245,.08) 22deg,rgba(214,224,245,0) 52deg,transparent 360deg)}",
     "@keyframes pkrspin{to{transform:rotate(360deg)}}",
     "#pkr .you{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;",
