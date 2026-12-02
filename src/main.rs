@@ -389,6 +389,9 @@ const PROBE_JS: &str = r##"
     }
   }
 
+  let lastSaid = "";
+  let lastAt = 0;
+
   function report() {
     try {
       const s = session();
@@ -397,7 +400,7 @@ const PROBE_JS: &str = r##"
       const character = chars[index] || chars[0] || null;
       const wire = window.__poWire || {};
 
-      console.log("PO " + JSON.stringify({
+      const said = JSON.stringify({
         name: (character && (character.name || character.nickname)) ||
               (s && s.user && (s.user.name || s.user.username)) || null,
         place: placeText(),
@@ -409,7 +412,15 @@ const PROBE_JS: &str = r##"
         region: wire.region || null,
         activity: wire.state || null,
         session: !!s
-      }));
+      });
+      // The page is mostly still: reading it forces a layout and every line wakes the
+      // launcher for nothing. Speak when something changed, and once a minute anyway so
+      // a dropped line cannot leave the card stale.
+      const now = Date.now();
+      if (said === lastSaid && now - lastAt < 60000) return;
+      lastSaid = said;
+      lastAt = now;
+      console.log("PO " + said);
     } catch (e) {
       console.log("PO ERR " + (e && e.message));
     }
@@ -820,10 +831,16 @@ const FILES_HELP_JS: &str = r##"
       inline.style.marginLeft = "12px";
       missing.appendChild(inline);
     }
+
+    // The gate and the missing-files panel both turn up in the page's first seconds. Keep
+    // looking for a little while in case one of them is slow, then let the loop go instead
+    // of querying the document twice a second for the life of the window.
+    if (++tries > 15) clearInterval(beat);
   }
 
+  var tries = 0;
   ensure();
-  setInterval(ensure, 2000);
+  var beat = setInterval(ensure, 2000);
 })();
 "##;
 
@@ -1005,6 +1022,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .cx,#pkr .cy{position:absolute;background:rgba(148,163,214,.16)}",
     "#pkr .cx{left:0;right:0;top:50%;height:1px}#pkr .cy{top:0;bottom:0;left:50%;width:1px}",
     "#pkr .sweep{position:absolute;inset:0;border-radius:50%;animation:pkrspin 2.6s linear infinite;",
+    // The sweep turns forever over a 3D scene. Without its own layer the browser re-rasterises
+    // the conic gradient every frame, which on a laptop chip was costing more than the game
+    // itself (measured: about a third of a core). Promoted, the turn is a transform the
+    // compositor does for free.
+    "will-change:transform;transform:translateZ(0);",
     "background:conic-gradient(from 0deg,rgba(214,224,245,.3) 0deg,rgba(214,224,245,.08) 22deg,rgba(214,224,245,0) 52deg,transparent 360deg)}",
     "@keyframes pkrspin{to{transform:rotate(360deg)}}",
     "#pkr .you{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;",
