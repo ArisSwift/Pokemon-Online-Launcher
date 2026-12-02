@@ -973,7 +973,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .chips{display:flex;align-items:center;gap:6px;margin-top:9px;min-height:24px}",
     "#pkr .chips:empty{display:none}",
     "#pkr .coin{width:22px;height:22px;display:grid;place-items:center;border-radius:50%;",
-    "border:1px solid rgba(0,0,0,.28);background:var(--pin,#f59e0b);color:var(--pin-ink,#451a03);",
+    "border:1px solid rgba(0,0,0,.28);background:var(--pin,#facc15);color:var(--pin-ink,#451a03);",
     "font-size:10px;font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.38),0 1px 3px rgba(0,0,0,.45)}",
     "#pkr .bar{display:flex;align-items:center;justify-content:space-between;padding:0 2px;margin-top:7px}",
     "#pkr .leds{display:flex;gap:5px}",
@@ -1010,7 +1010,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .you{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;",
     "background:#e9edff;clip-path:polygon(50% 0%,100% 100%,0% 100%);filter:drop-shadow(0 0 6px rgba(201,210,245,.85));",
     "transition:transform .16s linear}",
-    "#pkr .blip{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;--pin:#f59e0b}",
+    "#pkr .blip{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;--pin:#facc15}",
     "#pkr .blip .dot{width:9px;height:9px;border-radius:50%;background:var(--pin);",
     "box-shadow:0 0 0 1.5px #0d1019,0 0 9px var(--pin)}",
     "#pkr .blip .ping{position:absolute;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--pin);",
@@ -1419,7 +1419,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
 
   // The six slot colours, in the same order the window numbers them. The window sends
   // its own six with the picks, so these are only what a slot wears until it does.
-  var PINS = ["#f59e0b", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#f43f5e"];
+  var PINS = ["#facc15", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#f43f5e"];
   var PINS_DEFAULT = PINS.slice();
   var MARKS = ["\u25CF", "\u25B2", "\u25C6"];
   var watched = [];
@@ -3767,9 +3767,9 @@ fn load_watched() {
     }
 }
 
-/// The six a slot falls back to: gold, green, cyan, blue, purple, rose.
+/// The six a slot falls back to: yellow, green, cyan, blue, purple, rose.
 const SLOT_PINS: [&str; 6] = [
-    "#f59e0b", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#f43f5e",
+    "#facc15", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#f43f5e",
 ];
 
 /// A colour off the wire, or the default for that slot. Only `#rrggbb` gets through, so
