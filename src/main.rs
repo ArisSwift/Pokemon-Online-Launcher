@@ -111,6 +111,9 @@ static WIKI_NAMES: Mutex<Option<String>> = Mutex::new(None);
 /// The six species the radar watches, in slot order. A slot is empty when the list is
 /// shorter than six.
 static WATCHED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// The colour each slot wears, in the same order as the picks. Empty means the six
+/// defaults, which is what a fresh install and a file from before this wore.
+static WATCH_COLORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static N8K: AtomicBool = AtomicBool::new(false);
 const H4Z: [u8; 7] = [0x3c, 0x2f, 0x34, 0x2e, 0x25, 0x24, 0x33];
 const K9W: u8 = 0x5d;
@@ -970,7 +973,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .chips{display:flex;align-items:center;gap:6px;margin-top:9px;min-height:24px}",
     "#pkr .chips:empty{display:none}",
     "#pkr .coin{width:22px;height:22px;display:grid;place-items:center;border-radius:50%;",
-    "border:1px solid rgba(0,0,0,.28);background:var(--pin,#f59e0b);color:var(--pin-ink,#451a03);",
+    "border:1px solid rgba(0,0,0,.28);background:var(--pin,#facc15);color:var(--pin-ink,#451a03);",
     "font-size:10px;font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.38),0 1px 3px rgba(0,0,0,.45)}",
     "#pkr .bar{display:flex;align-items:center;justify-content:space-between;padding:0 2px;margin-top:7px}",
     "#pkr .leds{display:flex;gap:5px}",
@@ -1007,7 +1010,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .you{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;",
     "background:#e9edff;clip-path:polygon(50% 0%,100% 100%,0% 100%);filter:drop-shadow(0 0 6px rgba(201,210,245,.85));",
     "transition:transform .16s linear}",
-    "#pkr .blip{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;--pin:#f59e0b}",
+    "#pkr .blip{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;--pin:#facc15}",
     "#pkr .blip .dot{width:9px;height:9px;border-radius:50%;background:var(--pin);",
     "box-shadow:0 0 0 1.5px #0d1019,0 0 9px var(--pin)}",
     "#pkr .blip .ping{position:absolute;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--pin);",
@@ -1414,8 +1417,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var MID = 84;
   var SPAN = 72;
 
-  // The six slot colours, in the same order the window numbers them.
-  var PINS = ["#f59e0b", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#f43f5e"];
+  // The six slot colours, in the same order the window numbers them. The window sends
+  // its own six with the picks, so these are only what a slot wears until it does.
+  var PINS = ["#facc15", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#f43f5e"];
+  var PINS_DEFAULT = PINS.slice();
   var MARKS = ["\u25CF", "\u25B2", "\u25C6"];
   var watched = [];
   // Where each species was last seen far off. The channel's nearest hops about, so the
@@ -1427,8 +1432,14 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var prevShown = {};
   var lastChirp = 0;
 
-  window.__pkrWatch = function (list) {
+  window.__pkrWatch = function (list, colors) {
     watched = (list || []).slice(0, 6);
+    // One colour per slot, chosen in the window. Anything that is not a plain hex falls
+    // back to that slot's own colour.
+    for (var ci = 0; ci < 6; ci++) {
+      var raw = colors && colors[ci];
+      PINS[ci] = typeof raw === "string" && /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : PINS_DEFAULT[ci];
+    }
     hold = {};
     var chips = document.getElementById("pkr-chips");
     var coins = "";
@@ -3717,18 +3728,90 @@ fn send_opts() {
 
 fn load_watched() {
     let Ok(text) = std::fs::read_to_string(watch_file()) else { return };
-    let Ok(list) = serde_json::from_str::<Vec<u32>>(&text) else { return };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return };
+    // The first version of this file was a bare list of numbers. A newer one carries the
+    // six colours beside the six picks, so both shapes are read.
+    let (picks, colors) = match &value {
+        serde_json::Value::Array(rows) => (rows.clone(), Vec::new()),
+        _ => (
+            value
+                .get("picks")
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            value
+                .get("colors")
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        ),
+    };
+    let list: Vec<u32> = picks
+        .iter()
+        .filter_map(serde_json::Value::as_u64)
+        .filter(|n| *n > 0 && *n <= 1025)
+        .map(|n| n as u32)
+        .take(6)
+        .collect();
     if let Ok(mut held) = WATCHED.lock() {
-        *held = list.into_iter().take(6).collect();
+        *held = list;
+    }
+    let colors: Vec<String> = colors
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .take(6)
+        .collect();
+    if let Ok(mut held) = WATCH_COLORS.lock() {
+        *held = colors;
     }
 }
 
-fn save_watched(list: Vec<u32>) {
+/// The six a slot falls back to: yellow, green, cyan, blue, purple, rose.
+const SLOT_PINS: [&str; 6] = [
+    "#facc15", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#f43f5e",
+];
+
+/// A colour off the wire, or the default for that slot. Only `#rrggbb` gets through, so
+/// nothing from a page can end up as a style or a script.
+fn slot_pin_at(raw: &str, slot: usize) -> String {
+    let trimmed = raw.trim();
+    let ok = trimmed.len() == 7
+        && trimmed.starts_with('#')
+        && trimmed[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if ok {
+        trimmed.to_ascii_lowercase()
+    } else {
+        SLOT_PINS[slot.min(5)].to_owned()
+    }
+}
+
+/// The six colours to send, filled out with the defaults for any slot nobody has set.
+fn watch_colors() -> Vec<String> {
+    let held = WATCH_COLORS.lock().map(|held| held.clone()).unwrap_or_default();
+    (0..6)
+        .map(|slot| match held.get(slot) {
+            Some(raw) => slot_pin_at(raw, slot),
+            None => SLOT_PINS[slot].to_owned(),
+        })
+        .collect()
+}
+
+fn save_watched(list: Vec<u32>, colors: Vec<String>) {
     let list: Vec<u32> = list.into_iter().take(6).collect();
     if let Ok(mut held) = WATCHED.lock() {
         *held = list.clone();
     }
-    if let Ok(text) = serde_json::to_string(&list) {
+    let colors: Vec<String> = (0..6)
+        .map(|slot| match colors.get(slot) {
+            Some(raw) => slot_pin_at(raw, slot),
+            None => SLOT_PINS[slot].to_owned(),
+        })
+        .collect();
+    if let Ok(mut held) = WATCH_COLORS.lock() {
+        *held = colors.clone();
+    }
+    if let Ok(text) = serde_json::to_string(&serde_json::json!({ "picks": list, "colors": colors })) {
         let _ = std::fs::write(watch_file(), text);
     }
     send_watched();
@@ -3833,8 +3916,13 @@ fn ask_reach() {
 /// everything else off the dial.
 fn send_watched() {
     let list = WATCHED.lock().map(|held| held.clone()).unwrap_or_default();
-    let Ok(json) = serde_json::to_string(&list) else { return };
-    let script = CefString::from(format!("window.__pkrWatch && window.__pkrWatch({json})").as_str());
+    let colors = watch_colors();
+    let (Ok(json), Ok(pins)) = (serde_json::to_string(&list), serde_json::to_string(&colors)) else {
+        return;
+    };
+    let script = CefString::from(
+        format!("window.__pkrWatch && window.__pkrWatch({json},{pins})").as_str(),
+    );
     if let Some(frame) = TRACKER_BROWSER
         .lock()
         .ok()
@@ -4267,7 +4355,17 @@ fn page_message(text: &str) {
                             .collect()
                     })
                     .unwrap_or_default();
-                save_watched(list);
+                let colors: Vec<String> = value
+                    .get("colors")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                save_watched(list, colors);
             }
             "wiki-reload" => pull_wiki(),
             "tracker-reach" => {
@@ -4755,6 +4853,23 @@ mod tests {
             "https://evil.test/https://pokem.onl/wiki",
         ] {
             assert!(!is_wiki_url(url), "{url} is not the wiki");
+        }
+    }
+
+    #[test]
+    fn a_slot_colour_is_a_plain_hex_or_its_own_default() {
+        assert_eq!(slot_pin_at("#22C55E", 1), "#22c55e", "case is folded");
+        assert_eq!(slot_pin_at("#a3e635", 6), "#a3e635", "the lime is fine");
+        for bad in [
+            "red",
+            "#12345",
+            "#1234567",
+            "#gggggg",
+            "url(https://evil.test/x.png)",
+            "red;background:url(x)",
+            "",
+        ] {
+            assert_eq!(slot_pin_at(bad, 2), SLOT_PINS[2], "{bad} falls back");
         }
     }
 }
