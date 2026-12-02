@@ -1548,6 +1548,20 @@ const TRACKER_OVERLAY_JS: &str = r##"
           (MID + RIM * Math.sin(a + half)).toFixed(2)
       });
     }
+    // A herd stands on top of itself, and two dots in one pixel read as one dot. The
+    // first of a cluster keeps its true spot; the rest step onto a small ring around it,
+    // so five Eevee in a group look like five. The ring is nine pixels, just over a dot.
+    for (var si = 1; si < blips.length; si++) {
+      for (var sj = 0; sj < si; sj++) {
+        if (Math.abs(blips[si].x - blips[sj].x) < 9 && Math.abs(blips[si].y - blips[sj].y) < 9) {
+          var turn = 2.399963 * si;
+          blips[si].x = blips[sj].x + Math.cos(turn) * 9;
+          blips[si].y = blips[sj].y + Math.sin(turn) * 9;
+          break;
+        }
+      }
+    }
+
     settle(blips.length > 0 || rims.length > 0);
     var read;
     if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
@@ -1561,7 +1575,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       for (var i = 0; i < rims.length; i++) mark += rims[i].id + "@" + Math.round(rims[i].ang) + " ";
       if (mark !== lastMark) {
         lastMark = mark;
-        console.log("PO " + JSON.stringify({ pkr: mark.trim(), near: hits, out: out === null ? null : Math.round(out) }));
+        console.log("PO " + JSON.stringify({ pkr: mark.trim(), near: hits, got: Object.keys(wilds).length, out: out === null ? null : Math.round(out) }));
       }
     }
     window.__pkrDraw({
