@@ -136,16 +136,21 @@ pub fn target() -> Option<Target> {
     }
 }
 
-fn curl() -> Command {
-    // The Windows arm below needs the binding mutable; nothing else does.
-    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
-    let mut command = Command::new("curl");
+/// Keep a console out of sight. Only Windows gives a spawned program one to hide.
+fn hidden(command: &mut Command) {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        // No console window behind the launcher.
         command.creation_flags(0x0800_0000);
     }
+    #[cfg(not(target_os = "windows"))]
+    let _ = command;
+}
+
+fn curl() -> Command {
+    let mut command = Command::new("curl");
+    // No console window behind the launcher.
+    hidden(&mut command);
     command
 }
 
@@ -333,6 +338,77 @@ pub fn install(target: &Target) -> Result<(), String> {
     Ok(())
 }
 
+/// The batch file that finishes a Windows update once this process is gone. Windows will
+/// not let a running program rename the folder it was started from, so the swap waits for
+/// the process to exit. Built as plain text from its parts, so the steps can be read and
+/// checked without a Windows machine.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn swap_script(target: &Target, pid: u32, start: bool) -> String {
+    let quote = |path: &Path| path.display().to_string().replace('"', "");
+    let (path, staging, backup) = (
+        quote(&target.path),
+        quote(&target.staging),
+        quote(&target.backup),
+    );
+    // Wait for this process to end: sixty tries of about a second, so a slow quit still
+    // gets its update.
+    let mut text = format!(
+        "@echo off\r\nsetlocal\r\nfor /l %%i in (1,1,60) do (\r\n  tasklist /FI \"PID eq {pid}\" /NH 2>nul | findstr /C:\" {pid} \" >nul\r\n  if errorlevel 1 goto swap\r\n  ping -n 2 127.0.0.1 >nul\r\n)\r\n"
+    );
+    // The folder can still be held for a moment after the process goes, by the helper
+    // processes it started, so the move is tried for a while before giving up.
+    text.push_str(&format!(
+        ":swap\r\nping -n 3 127.0.0.1 >nul\r\nset \"tries=0\"\r\n:trymove\r\nif exist \"{backup}\" rmdir /s /q \"{backup}\"\r\nmove \"{path}\" \"{backup}\" >nul 2>&1\r\nif not errorlevel 1 goto putnew\r\nset /a tries+=1\r\nif %tries% geq 20 goto end\r\nping -n 2 127.0.0.1 >nul\r\ngoto trymove\r\n:putnew\r\nmove \"{staging}\" \"{path}\"\r\nif errorlevel 1 goto undo\r\n"
+    ));
+    if start {
+        // The new process waits for this one to let go of the single instance socket.
+        text.push_str(&format!(
+            "set \"POKEM_WAIT_INSTANCE=1\"\r\nstart \"\" \"{}\"\r\n",
+            quote(&target.launch)
+        ));
+    }
+    text.push_str(&format!(
+        "goto end\r\n:undo\r\nmove \"{backup}\" \"{path}\"\r\n:end\r\n"
+    ));
+    text
+}
+
+/// Where the Windows swap script is written: beside the folder, never inside it.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn swap_script_path(target: &Target) -> PathBuf {
+    with_suffix(&target.path, ".swap.cmd")
+}
+
+/// Put the checked copy in place after this process has exited, and start it if asked.
+/// This is the only way a Windows install can be replaced: the folder the launcher runs
+/// from cannot be renamed while it runs, so the work is left to a small detached script.
+pub fn install_at_exit(target: &Target, start: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        if !target.staging.exists() {
+            return Err("nothing staged".to_owned());
+        }
+        let path = swap_script_path(target);
+        std::fs::write(&path, swap_script(target, std::process::id(), start))
+            .map_err(|error| error.to_string())?;
+        let mut command = Command::new("cmd");
+        command
+            .arg("/C")
+            .arg(&path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        hidden(&mut command);
+        command.spawn().map(|_| ()).map_err(|error| error.to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // Nothing here holds its own folder open, so the copy moves straight away.
+        let _ = start;
+        install(target)
+    }
+}
+
 /// Record which build the backup came from, so the next start can tell that the new
 /// build actually ran and only then delete the old copy.
 pub fn mark_backup(target: &Target) {
@@ -385,8 +461,9 @@ pub fn unpack(target: &Target) -> Result<(), String> {
             std::fs::create_dir_all(&unpack).map_err(|error| error.to_string())?;
 
             let status = match target.kind {
-                Kind::WindowsDir => Command::new("powershell")
-                    .args([
+                Kind::WindowsDir => {
+                    let mut command = Command::new("powershell");
+                    command.args([
                         "-NoProfile",
                         "-NonInteractive",
                         "-Command",
@@ -395,8 +472,10 @@ pub fn unpack(target: &Target) -> Result<(), String> {
                             target.part.display(),
                             unpack.display()
                         ),
-                    ])
-                    .status(),
+                    ]);
+                    hidden(&mut command);
+                    command.status()
+                }
                 _ => Command::new("ditto")
                     .args(["-x", "-k"])
                     .arg(&target.part)
@@ -692,5 +771,61 @@ mod tests {
         assert!(install(&target).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"old");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn windows_target() -> Target {
+        let path = PathBuf::from(r"C:\Games\Pokem Online");
+        Target {
+            kind: Kind::WindowsDir,
+            part: with_suffix(&path, ".update.zip"),
+            staging: with_suffix(&path, ".update"),
+            backup: with_suffix(&path, ".old"),
+            asset: "pokem-online-windows-x86_64.zip",
+            launch: PathBuf::from(r"C:\Games\Pokem Online\pokem-online.exe"),
+            path,
+        }
+    }
+
+    #[test]
+    fn the_swap_waits_for_the_process_and_moves_both_folders() {
+        let target = windows_target();
+        let script = swap_script(&target, 4321, true);
+        // It must not touch a folder that is still locked by the running build.
+        assert!(script.starts_with("@echo off\r\n"));
+        assert!(script.contains(r#"tasklist /FI "PID eq 4321" /NH"#));
+        assert!(script.contains(r#"findstr /C:" 4321 ""#));
+        assert!(script.contains("if errorlevel 1 goto swap"));
+        // The helper processes can keep hold of the folder for a moment after the quit.
+        assert!(script.contains(":trymove"));
+        assert!(script.contains(r#"if %tries% geq 20 goto end"#));
+        assert!(script.contains("goto trymove"));
+        // Old copy aside, new copy in, and put back if that second move fails.
+        assert!(script.contains(r#"move "C:\Games\Pokem Online" "C:\Games\Pokem Online.old""#));
+        assert!(script.contains(r#"move "C:\Games\Pokem Online.update" "C:\Games\Pokem Online""#));
+        assert!(script.contains(":putnew"));
+        assert!(script.contains(":undo"));
+        assert!(script.contains(r#"move "C:\Games\Pokem Online.old" "C:\Games\Pokem Online""#));
+        // The new build has to wait for the single instance socket this one still holds.
+        assert!(script.contains(r#"set "POKEM_WAIT_INSTANCE=1""#));
+        assert!(script.contains(r#"start "" "C:\Games\Pokem Online\pokem-online.exe""#));
+        assert!(script.contains("\r\n"));
+    }
+
+    #[test]
+    fn a_quit_swaps_without_starting_anything() {
+        let script = swap_script(&windows_target(), 99, false);
+        assert!(!script.contains("POKEM_WAIT_INSTANCE"));
+        assert!(!script.contains("start \"\""));
+        assert!(script.contains(":swap"));
+    }
+
+    #[test]
+    fn a_quote_in_the_folder_name_cannot_break_the_script() {
+        let mut target = windows_target();
+        target.path = PathBuf::from("C:\\Games\\Pokem \"Online\"");
+        target.backup = with_suffix(&target.path, ".old");
+        target.staging = with_suffix(&target.path, ".update");
+        let script = swap_script(&target, 7, true);
+        assert!(script.contains(r#"move "C:\Games\Pokem Online" "C:\Games\Pokem Online.old""#));
     }
 }

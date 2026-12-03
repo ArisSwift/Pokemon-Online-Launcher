@@ -2511,24 +2511,44 @@ fn restart_now() {
     let Some(target) = UPDATE_STAGED.lock().ok().and_then(|held| held.clone()) else {
         return;
     };
-    // A second click after a swap that already landed has nothing to move; it only needs
-    // the window to close so the new build can start.
-    if target.staging.exists() {
-        if let Err(error) = update::install(&target) {
+    // Windows cannot move the folder it is running from, so the swap is handed to a
+    // script that waits for this process to end and starts the new build afterwards.
+    if target.kind == update::Kind::WindowsDir {
+        if let Err(error) = update::install_at_exit(&target, true) {
             if debug_echo() {
                 eprintln!("update install failed: {error}");
             }
             set_phase(UpdatePhase::Failed(error));
             return;
         }
-        update::mark_backup(&target);
-    }
-    if let Err(error) = update::spawn(&target) {
         if debug_echo() {
-            eprintln!("could not start the new build: {error}");
+            eprintln!("the swap waits for this process to exit");
         }
-        set_phase(UpdatePhase::Failed(error));
-        return;
+        // Quitting right after this runs the same swap again from a second script,
+        // which would move the copy that just arrived. The script owns it now.
+        if let Ok(mut held) = UPDATE_STAGED.lock() {
+            *held = None;
+        }
+    } else {
+        // A second click after a swap that already landed has nothing to move; it only
+        // needs the window to close so the new build can start.
+        if target.staging.exists() {
+            if let Err(error) = update::install(&target) {
+                if debug_echo() {
+                    eprintln!("update install failed: {error}");
+                }
+                set_phase(UpdatePhase::Failed(error));
+                return;
+            }
+            update::mark_backup(&target);
+        }
+        if let Err(error) = update::spawn(&target) {
+            if debug_echo() {
+                eprintln!("could not start the new build: {error}");
+            }
+            set_phase(UpdatePhase::Failed(error));
+            return;
+        }
     }
     // Quitting the message loop from inside a console callback leaves CEF running here.
     // Closing the game window does work: its own client ends the loop on the way out.
@@ -2553,6 +2573,19 @@ fn install_on_quit() {
     let Some(target) = UPDATE_STAGED.lock().ok().and_then(|held| held.clone()) else {
         return;
     };
+    // Windows keeps the folder locked while this process runs, so quitting only leaves
+    // the script that swaps it and starts nothing: the next launch is the player's.
+    if target.kind == update::Kind::WindowsDir {
+        if let Err(error) = update::install_at_exit(&target, false) {
+            if debug_echo() {
+                eprintln!("update install failed: {error}");
+            }
+        } else if let Ok(mut held) = UPDATE_STAGED.lock() {
+            // The script has it from here: a second pass would move the new copy aside.
+            *held = None;
+        }
+        return;
+    }
     if update::install(&target).is_ok() {
         update::mark_backup(&target);
     }
@@ -2562,6 +2595,15 @@ fn startup_update() {
     let Some(target) = update::target() else { return };
     update::finish_previous(&target);
     if !target.staging.exists() {
+        return;
+    }
+    if target.kind == update::Kind::WindowsDir {
+        // The folder cannot be renamed while this build is running, so a copy left from
+        // an earlier attempt is not thrown away: it is kept and tried again when the game
+        // closes, without making anyone download it a second time.
+        if let Ok(mut held) = UPDATE_STAGED.lock() {
+            *held = Some(target);
+        }
         return;
     }
     let staged_ok = if target.kind == update::Kind::AppImage {
