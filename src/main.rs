@@ -65,11 +65,11 @@ const RELEASE_API: &str =
     "https://api.github.com/repos/ArisSwift/Pokemon-Online-Launcher/releases/latest";
 const RELEASE_PAGE: &str =
     "https://github.com/ArisSwift/Pokemon-Online-Launcher/releases/latest";
-/// An hour, so a release is noticed the same day it goes out. That is one call an hour,
-/// which is the whole of GitHub's 60 an hour limit for an address with no token: a
-/// refused check stays quiet and the next one catches up, so the worst case is a notice
-/// arriving late, never an error.
-const UPDATE_INTERVAL_SECS: u64 = 60 * 60;
+/// Five minutes, so a release is noticed while the game is still open instead of next
+/// time it starts. That is twelve calls an hour for a copy, and a check that is refused
+/// stays quiet and lets the next one catch up, so a busy address only ever gets a notice
+/// a little late, never an error.
+const UPDATE_INTERVAL_SECS: u64 = 5 * 60;
 
 static LAST_RECOVERY_MS: AtomicU64 = AtomicU64::new(0);
 /// Set while the browser is closing, so a renderer going away is not mistaken for a
@@ -1260,9 +1260,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // The wilds the channel is already sending, kept by id. Nothing is asked of the
   // server: the page reads the socket the game already has.
   var RING_M = 66;
-  // How far out the spawn spots are counted. Past the ring the dial only shows the way,
-  // so this is wide enough to hold a whole hunting ground's odds and still mean "near".
-  var AREA_M = 300;
+  // How far out the spawn spots are counted. The dial's own ring, so the odds describe
+  // exactly the ground the ring shows and the two can never disagree.
+  var AREA_M = RING_M;
   var wilds = {};
   var far = {};
   var you = null;
@@ -1614,6 +1614,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
       return;
     }
     var blips = [], rims = [], fresh = [], hits = 0, nearest = null, out = null;
+    // Each watched species' share of the spawn ground around the player, for the dial's
+    // read line and the window's odds.
+    var spotPct = {};
     // How close each slot's own species is, so a tapped coin can tick on its distance.
     var slotNear = [], slotOut = [];
     // The dial's up is north, the player's facing is radians about +x, so 90 turns
@@ -1769,9 +1772,12 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var stats = [];
       for (var wi = 0; wi < watched.length; wi++) {
         var near = were[wi];
+        var share = total ? (counts[watched[wi]] || 0) / total : 0;
+        // The tapped coin's share is read out on the dial, so it is kept here by species.
+        spotPct[watched[wi]] = share;
         stats.push({
           n: watched[wi],
-          p: total ? (counts[watched[wi]] || 0) / total : 0,
+          p: share,
           d: near ? Math.round(near.d) : -1
         });
         if (near && near.d <= RING_M) {
@@ -1794,7 +1800,16 @@ const TRACKER_OVERLAY_JS: &str = r##"
 
     settle(blips.length > 0 || rims.length > 0);
     var read;
-    if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
+    // A tapped coin puts that species first: its odds on the ground, then how far away
+    // it is, near or out past the ring. With no coin tapped the line stays a count.
+    var tp = listen >= 0 ? spotPct[watched[listen]] : undefined;
+    if (tp !== undefined) {
+      var pct = Math.round(tp * 100) + "%";
+      if (slotNear[listen] !== undefined) read = "<b>" + pct + "</b> &middot; " + Math.round(slotNear[listen]) + " m";
+      else if (slotOut[listen] !== undefined) read = "<b>" + pct + "</b> &middot; out " + Math.round(slotOut[listen]) + " m";
+      else read = "<b>" + pct + "</b> &middot; not out";
+    }
+    else if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
     else if (hits) read = "<b>" + hits + "</b> &middot; nearest " + Math.round(nearest) + " m";
     else if (out !== null) read = "<b>--</b> &middot; out " + Math.round(out) + " m";
     else if (onlyShiny) read = "<b>--</b> &middot; no shinies near";
@@ -2085,36 +2100,50 @@ fn fetch_latest_tag() -> Option<String> {
     value.get("tag_name")?.as_str().map(str::to_owned)
 }
 
-/// Once an hour, ask GitHub for the newest release. A failed check stays quiet: a missing
-/// notice is not worth an error on anyone's screen.
+/// Every five minutes, ask GitHub for the newest release. A failed check stays quiet: a
+/// missing notice is not worth an error on anyone's screen.
 fn spawn_update_check(cache: String) {
-    std::thread::spawn(move || {
-        let now = now_ms() / 1000;
-        // POKEM_UPDATE_TAG pretends a release exists, so the notice can be looked at
-        // without cutting one.
-        let forced = std::env::var("POKEM_UPDATE_TAG").ok().filter(|tag| !tag.is_empty());
-        let latest = match forced {
-            Some(tag) => Some(tag),
-            None => match read_update_cache(&cache) {
-                Some((tag, checked)) if now.saturating_sub(checked) < UPDATE_INTERVAL_SECS => {
-                    Some(tag)
-                }
-                _ => fetch_latest_tag().inspect(|tag| write_update_cache(&cache, tag, now)),
-            },
-        };
-        let Some(latest) = latest else { return };
-        if !is_newer(&latest) {
-            return;
-        }
-        if debug_echo() {
-            eprintln!("update available: {latest}");
-        }
-        if let Ok(mut slot) = UPDATE_READY.lock() {
-            *slot = Some(latest.clone());
-        }
-        let mut task = ShowUpdateNotice::new(latest);
-        post_task(ThreadId::UI, Some(&mut task));
+    std::thread::spawn(move || loop {
+        check_update_once(&cache);
+        std::thread::sleep(Duration::from_secs(UPDATE_INTERVAL_SECS));
     });
+}
+
+/// One look, and the notice if it is new to this run.
+fn check_update_once(cache: &str) {
+    let now = now_ms() / 1000;
+    // POKEM_UPDATE_TAG pretends a release exists, so the notice can be looked at
+    // without cutting one.
+    let forced = std::env::var("POKEM_UPDATE_TAG").ok().filter(|tag| !tag.is_empty());
+    let latest = match forced {
+        Some(tag) => Some(tag),
+        None => match read_update_cache(cache) {
+            Some((tag, checked)) if now.saturating_sub(checked) < UPDATE_INTERVAL_SECS => {
+                Some(tag)
+            }
+            _ => fetch_latest_tag().inspect(|tag| write_update_cache(cache, tag, now)),
+        },
+    };
+    let Some(latest) = latest else { return };
+    if !is_newer(&latest) {
+        return;
+    }
+    // The pill is already out for this one, so a later check does not raise it again.
+    let known = UPDATE_READY
+        .lock()
+        .map(|held| held.as_deref() == Some(latest.as_str()))
+        .unwrap_or(false);
+    if known {
+        return;
+    }
+    if debug_echo() {
+        eprintln!("update available: {latest}");
+    }
+    if let Ok(mut slot) = UPDATE_READY.lock() {
+        *slot = Some(latest.clone());
+    }
+    let mut task = ShowUpdateNotice::new(latest);
+    post_task(ThreadId::UI, Some(&mut task));
 }
 
 /// The pill belongs to the splash: its shape, its animation and its words all live in
