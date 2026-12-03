@@ -1096,6 +1096,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
       setIdle(false);
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
       releaseTrack();
+      // Put the dial away and the next look rings whatever is waiting, instead of
+      // staying quiet because the same one was already there last time.
+      prevShown = {};
     }
   }
   window.__pkrSet = setShown;
@@ -1152,25 +1155,44 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // The six slot notes, low to high.
   var NOTES = [440, 523, 587, 659, 784, 880];
 
-  function chirp(hz, len, delay) {
-    if (!soundOn) return;
+  // A page is not allowed to make noise until the person has touched it, so the sound
+  // is woken on the first click or key and the note waits for it rather than firing into
+  // a clock that is still stopped.
+  function wake() {
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
+      if (!Ctx) return null;
       if (!audio) audio = new Ctx();
       if (audio.state === "suspended") audio.resume();
-      var at = audio.currentTime + (delay || 0);
-      var o = audio.createOscillator(), g = audio.createGain();
-      o.type = "sine";
-      o.frequency.value = hz;
-      g.gain.setValueAtTime(0.0001, at);
-      g.gain.exponentialRampToValueAtTime(0.12, at + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + len);
-      o.connect(g);
-      g.connect(audio.destination);
-      o.start(at);
-      o.stop(at + len + 0.03);
-    } catch (e) {}
+      return audio;
+    } catch (e) {
+      return null;
+    }
+  }
+  document.addEventListener("pointerdown", wake, true);
+  document.addEventListener("keydown", wake, true);
+
+  function chirp(hz, len, delay) {
+    if (!soundOn) return;
+    var ctx = wake();
+    if (!ctx) return;
+    var play = function () {
+      try {
+        var at = ctx.currentTime + (delay || 0);
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "triangle";
+        o.frequency.value = hz;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.3, at + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(at);
+        o.stop(at + len + 0.03);
+      } catch (e) {}
+    };
+    if (ctx.state === "running") play();
+    else if (ctx.resume) ctx.resume().then(play, function () {});
   }
 
   function setIdle(on) {
@@ -1484,6 +1506,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     if (!shown) return;
     if (!watched.length) {
       settle(false);
+      prevShown = {};
       window.__pkrDraw({
         meta: "nothing picked",
         read: "<b>--</b> &middot; pick species in the window",
@@ -1530,8 +1553,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
       // note alone says which one turned up.
       var rang = watched.indexOf(fresh[0].national);
       var hz = NOTES[rang < 0 ? 0 : rang];
-      if (shinyNew) { chirp(hz * 2, 0.12, 0); chirp(hz * 3, 0.14, 0.13); }
-      else chirp(hz, 0.11, 0);
+      if (shinyNew) { chirp(hz * 2, 0.2, 0); chirp(hz * 3, 0.22, 0.15); }
+      else chirp(hz, 0.16, 0);
     }
     prevShown = {};
     for (var bi = 0; bi < blips.length; bi++) prevShown[blips[bi].id] = 1;
