@@ -14,23 +14,26 @@ I built it for myself. It works, so it is here.
 - Shows your trainer, place and region on Discord while you play.
 - Explains which game files the site wants when its first screen asks for them.
 - Shows a local page when the site is down, instead of a Chromium error.
+- Notices when a new release is out while you play, and can update in place.
 - Has a scanner for the Pokemon you are hunting.
 
 ## The scanner
 
-There is a radar for hunting with. Press `Shift+]` in the game and a small pod appears in the corner, keeping an eye on the Pokemon you care about. The menu key on the pod opens the picker.
+There is a radar for hunting with. Press `F8` in the game and a small pod appears in the corner, keeping an eye on the Pokemon you care about. The menu key on the pod opens the picker.
 
-- Pick up to six Pokemon you have seen. Each gets its own colour, and the dial marks it in that colour.
+- Pick up to six Pokemon you have seen. Each gets its own colour from a small palette, and the dial marks it in that colour.
+- The picker is a grid of the Pokemon you have met, searchable by name or number and filterable by type. There is a switch for shinies only.
 - Anything of yours close by is a dot on the dial. Anything past it is an arc on the outer ring, pointing the way it lies.
-- The picker searches your Pokedex by name or number and filters by type. There is a switch for shinies only.
-- The pod makes a soft note when one of yours comes into range, and a brighter one when it is shiny.
+- The pod makes a soft note when one of yours comes into range, and a brighter one when it is shiny. Every slot keeps its own note, so the sound alone says which one turned up.
+- Tap a coin on the dial and that one gets a distance tick when it is close: the closer it is, the faster it ticks.
 - With nothing around, the pod folds down to just the dial until something shows up.
+- The picker has a light look and a dark one, and remembers which you chose.
 
-The picker remembers your six between launches.
+The picker remembers your six, their colours and the one you listen to between launches.
 
 ## What it does not do
 
-It does not include any games. pokem.onl builds its world from copies you own, and the launcher only links to the page that explains how to make them. There is no tray icon, no second window and no login screen. You sign in on the site like you would in a browser.
+It does not include any games. pokem.onl builds its world from copies you own, and the launcher only links to the page that explains how to make them. There is no tray icon and no login screen. You sign in on the site like you would in a browser.
 
 ## Download
 
