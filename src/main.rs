@@ -1504,8 +1504,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // When the nearness tick last sounded, and how close the nearest tracked one was.
   var lastTick = 0;
   // Which coin on the dial is the one heard. -1 is none: the dial stays quiet and only
-  // an arrival rings, so nothing is chosen for him.
+  // an arrival rings. The species number is what is remembered, not the slot, so a pick
+  // moved to another slot keeps the ear on it.
   var listen = -1;
+  var listenFor = 0;
+  try { listenFor = Number(localStorage.getItem("pkr-listen") || 0) || 0; } catch (e) {}
 
   function drawChips() {
     var chips = document.getElementById("pkr-chips");
@@ -1525,13 +1528,17 @@ const TRACKER_OVERLAY_JS: &str = r##"
     var pick = Number(el.getAttribute("data-slot"));
     if (!(pick >= 0)) return;
     listen = listen === pick ? -1 : pick;
+    listenFor = listen >= 0 ? watched[listen] : 0;
+    try { localStorage.setItem("pkr-listen", String(listenFor)); } catch (e) {}
     lastTick = Date.now();
     drawChips();
   });
 
   window.__pkrWatch = function (list, colors) {
     watched = (list || []).slice(0, 6);
-    if (listen >= watched.length) listen = -1;
+    // The remembered ear follows the species into whatever slot it now sits in, and
+    // stays off when that species is not being watched.
+    listen = listenFor ? watched.indexOf(listenFor) : -1;
     // One colour per slot, chosen in the window. Anything that is not a plain hex falls
     // back to that slot's own colour.
     for (var ci = 0; ci < 6; ci++) {
