@@ -2501,6 +2501,12 @@ fn download_update() -> Result<update::Target, UpdateError> {
     let asset = release
         .asset(target.asset)
         .ok_or_else(|| UpdateError::Failed(format!("{} is not in the release", target.asset)))?;
+    // The log says which release this copy came from, so "it keeps downloading the one I
+    // have" can be answered with a file instead of a guess.
+    update::log_line(&format!(
+        "downloading {} from {} ({} bytes)",
+        asset.name, release.tag, asset.size
+    ));
     if debug_echo() {
         eprintln!("update: {} offers {} ({} bytes)", release.tag, asset.name, asset.size);
     }
@@ -2525,15 +2531,31 @@ fn download_update() -> Result<update::Target, UpdateError> {
     }
     update::record_hash(&target, &expected);
     update::unpack(&target).map_err(UpdateError::Failed)?;
+    update::record_tag(&target, &release.tag);
+    update::log_line(&format!("{} is staged and ready", release.tag));
     Ok(target)
 }
 
 fn start_update() {
-    let known = UPDATE_READY.lock().map(|held| held.is_some()).unwrap_or(false);
-    if !known {
+    let Some(offered) = UPDATE_READY.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    if UPDATE_BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
-    if UPDATE_BUSY.swap(true, Ordering::SeqCst) {
+    // A copy checked for this same release by an earlier try is installed as it stands.
+    // Without this, a swap that failed once means the whole download again, which is a
+    // poor thing to ask of anyone on a slow or metered line.
+    let staged = update::target().filter(|target| {
+        target.staging.exists() && update::staged_tag(target).as_deref() == Some(offered.as_str())
+    });
+    if let Some(target) = staged {
+        if let Ok(mut held) = UPDATE_STAGED.lock() {
+            *held = Some(target);
+        }
+        update::log_line(&format!("{offered} is already staged, not downloading it again"));
+        set_phase(UpdatePhase::Ready);
+        UPDATE_BUSY.store(false, Ordering::SeqCst);
         return;
     }
     set_phase(UpdatePhase::Downloading(0));
@@ -2674,6 +2696,7 @@ fn startup_update() {
     } else {
         update::remove_any(&target.staging);
         let _ = std::fs::remove_file(update::with_suffix(&target.staging, ".sha256"));
+        let _ = std::fs::remove_file(update::with_suffix(&target.staging, ".tag"));
     }
 }
 
