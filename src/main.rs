@@ -1110,7 +1110,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
       releaseTrack();
       // Put the dial away and the next look rings whatever is waiting, instead of
       // staying quiet because the same one was already there last time.
-      prevShown = {};
+      inside = {};
+      goneAt = {};
     }
   }
   window.__pkrSet = setShown;
@@ -1250,6 +1251,16 @@ const TRACKER_OVERLAY_JS: &str = r##"
     shrinkOn = !!shrink;
     if (star.classList) star.classList.toggle("on", onlyShiny);
     if (!shrinkOn) setIdle(false);
+    queue();
+  };
+
+  // Whether this copy may read the ground at all: this account's, or one with the pass.
+  // The launcher says so when the page asks what is on, and again the moment it opens.
+  // A copy with neither keeps its points to itself and never counts one.
+  var eyeOn = false;
+  window.__pkrEye = function (on) {
+    eyeOn = !!on;
+    if (!eyeOn) { spotsSent = 0; spotsLast = ""; }
     queue();
   };
 
@@ -1543,9 +1554,12 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // arrow is held at the last far sighting instead of chasing it.
   var hold = {};
   var lastMark = "";
-  // The ids drawn on the dial last paint, for spotting a newcomer by sound, and when
-  // the last one sounded.
-  var prevShown = {};
+  // Which watched species the dial shows, and when each one left it. A wild that walks
+  // the ring's edge crosses in and out every few frames, so a species has to be off the
+  // dial for a while before it counts as arriving again; otherwise the edge alone boops.
+  var inside = {};
+  var goneAt = {};
+  var GONE_MS = 6000;
   var lastChirp = 0;
   // When the nearness tick last sounded, and how close the nearest tracked one was.
   var lastTick = 0;
@@ -1603,7 +1617,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
     if (!shown) return;
     if (!watched.length) {
       settle(false);
-      prevShown = {};
+      inside = {};
+      goneAt = {};
       window.__pkrDraw({
         meta: "nothing picked",
         read: "<b>--</b> &middot; pick species in the window",
@@ -1616,7 +1631,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       window.__pkrDraw({ meta: "waiting for wilds", read: "<b>--</b> &middot; no wilds in range", blips: [] });
       return;
     }
-    var blips = [], rims = [], fresh = [], hits = 0, nearest = null, out = null;
+    var blips = [], rims = [], seenHere = {}, shinyHere = {}, hits = 0, nearest = null, out = null;
     // Each watched species' share of the spawn ground around the player, for the dial's
     // read line and the window's odds.
     var spotPct = {};
@@ -1633,8 +1648,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var dx = w.x - you.x, dz = w.z - you.z;
       var d = Math.sqrt(dx * dx + dz * dz);
       if (d > RING_M) continue;
-      if (!prevShown[w.id]) fresh.push(w);
       hits++;
+      seenHere[w.national] = 1;
+      if (w.shiny) shinyHere[w.national] = 1;
       if (nearest === null || d < nearest) nearest = d;
       if (slotNear[slot] === undefined || d < slotNear[slot]) slotNear[slot] = d;
       blips.push({
@@ -1646,23 +1662,35 @@ const TRACKER_OVERLAY_JS: &str = r##"
     }
 
     // One note for a watched one arriving, and a brighter answer for a shiny, so the
-    // dial can be listened to instead of watched.
-    var shinyNew = false;
-    for (var fi = 0; fi < fresh.length; fi++) if (fresh[fi].shiny) shinyNew = true;
+    // dial can be listened to instead of watched. A species with one already on the dial
+    // does not ring again, and one that only stepped over the edge and back is the same
+    // one: it has to have been off the dial for a few seconds to count as arriving.
     var struck = Date.now();
-    if (fresh.length && struck - lastChirp > 500) {
+    var rang = -1;
+    for (var wi = 0; wi < watched.length; wi++) {
+      var nat = watched[wi];
+      if (seenHere[nat]) {
+        if (!inside[nat]) {
+          var away = goneAt[nat] === undefined ? GONE_MS : struck - goneAt[nat];
+          if (away >= GONE_MS && rang < 0 && struck - lastChirp > 500) rang = wi;
+        }
+        inside[nat] = 1;
+        delete goneAt[nat];
+      } else if (inside[nat]) {
+        inside[nat] = 0;
+        goneAt[nat] = struck;
+      }
+    }
+    if (rang >= 0) {
       lastChirp = struck;
       // Each slot keeps its own pitch, low for the first and high for the sixth, so the
       // note alone says which one turned up.
-      var rang = watched.indexOf(fresh[0].national);
-      var hz = NOTES[rang < 0 ? 0 : rang];
-      if (shinyNew) { chirp(hz * 2, 0.2, 0); chirp(hz * 3, 0.22, 0.15); }
+      var hz = NOTES[rang];
+      if (shinyHere[watched[rang]]) { chirp(hz * 2, 0.2, 0); chirp(hz * 3, 0.22, 0.15); }
       else chirp(hz, 0.16, 0);
       // The nearness tick waits its turn instead of doubling up on the arrival note.
       lastTick = struck;
     }
-    prevShown = {};
-    for (var bi = 0; bi < blips.length; bi++) prevShown[blips[bi].id] = 1;
 
     // The ones out in the region but past the ring: one arrow per species, on the rim,
     // pointing the way, wearing its slot's colour. Only what the launcher said may
@@ -1723,20 +1751,20 @@ const TRACKER_OVERLAY_JS: &str = r##"
       });
     }
     // The coin tapped on the dial is the one that ticks: its own note, quicker as it
-    // closes in, and silent while it is not around. With no coin tapped the dial only
-    // speaks for an arrival, so he chooses what he listens to and nothing else.
-    if (shown && listen >= 0) {
-      var tickD = slotNear[listen] !== undefined ? slotNear[listen] : slotOut[listen];
-      if (tickD !== undefined) {
-        // The game's own heat curve: slow at the edge, quick when it is on top of you.
-        var heat = 1 - Math.log(1 + tickD / 8) / Math.log(1 + 300 / 8);
-        heat = Math.max(0, Math.min(1, heat));
-        var gap = 3200 - 2800 * heat;
-        var ticked = Date.now();
-        if (ticked - lastTick > gap) {
-          lastTick = ticked;
-          chirp(NOTES[listen], 0.07, 0, 0.09 + 0.17 * heat);
-        }
+    // closes in. Only while it is on the dial: a species out past the ring already has
+    // its arc to say where it is, and a coin left tapped on one that is not here should
+    // not keep booping the whole time the player stands still. With no coin tapped the
+    // dial only speaks for an arrival, so he chooses what he listens to and nothing else.
+    if (shown && listen >= 0 && slotNear[listen] !== undefined) {
+      var tickD = slotNear[listen];
+      // The game's own heat curve: slow at the edge, quick when it is on top of you.
+      var heat = 1 - Math.log(1 + tickD / 8) / Math.log(1 + 300 / 8);
+      heat = Math.max(0, Math.min(1, heat));
+      var gap = 3200 - 2800 * heat;
+      var ticked = Date.now();
+      if (ticked - lastTick > gap) {
+        lastTick = ticked;
+        chirp(NOTES[listen], 0.07, 0, 0.09 + 0.17 * heat);
       }
     }
     // A herd stands in one spot, so five dots land in the same pixel and read as one.
@@ -1756,8 +1784,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     // Where a watched species comes back to. The nearest point inside the ring is drawn
     // hollow, so the spot stays on the dial when its wild is not standing on it. The odds
     // come from the points themselves: each one is a wild, so the share of the points
-    // nearby that belong to a species is the share of the spawns it gets.
-    if (watched.length) {
+    // nearby that belong to a species is the share of the spawns it gets. A copy without
+    // the eye never counts a point, so it draws only the wilds that are really there.
+    if (watched.length && eyeOn) {
       var pts = spawnPoints(), spots = [], were = [], counts = {}, total = 0, areaM = AREA_STEPS[0];
       // Every point that could count, with its distance, so the reach can be chosen first.
       for (var pi = 0; pi < pts.length; pi++) {
@@ -3953,6 +3982,9 @@ fn unlock_pass(code: &str) -> bool {
     // The window may be open right now, and the whole list is what the pass just bought.
     send_dex();
     ask_reach();
+    // The pass also opens the spawn ground, on the page as well as in the window.
+    send_eye();
+    send_spots();
     true
 }
 
@@ -3964,6 +3996,32 @@ fn send_pass() {
     let Some(frame) = browser.main_frame() else { return };
     let script = CefString::from("window.__pkrPass && window.__pkrPass(1)");
     frame.execute_java_script(Some(&script), None, 0);
+}
+
+/// Whether the ground around the player may be read at all. It is this account's and the
+/// pass's; a copy with neither gets nothing, not even a count.
+fn eye_ok() -> bool {
+    N8K.load(Ordering::Relaxed) || PASS.load(Ordering::Relaxed)
+}
+
+/// Tell the game's page whether the spawn ground may be read. With it off the page keeps
+/// its own points to itself and the dial only draws what is really out there.
+fn send_eye() {
+    let script = CefString::from(
+        format!(
+            "window.__pkrEye && window.__pkrEye({})",
+            if eye_ok() { 1 } else { 0 }
+        )
+        .as_str(),
+    );
+    if let Some(frame) = BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
 }
 
 /// Tell both pages where the three switches stand: the window so its rows agree, the
@@ -3987,15 +4045,20 @@ fn send_opts() {
             frame.execute_java_script(Some(&script), None, 0);
         }
     }
+    send_eye();
 }
 
 /// The odds beside each pick: how many of the spawn points nearby belong to it, and how
 /// close its nearest point is. It comes from the game's own live points, so the window
-/// only ever echoes what the world is really doing.
+/// only ever echoes what the world is really doing. A copy without the eye is told
+/// nothing, so the picks carry no odds at all.
 fn send_spots() {
-    let held = SPOTS.lock().ok().and_then(|held| held.clone());
-    let Some(text) = held else { return };
-    let script = CefString::from(format!("window.__pkrSpots && window.__pkrSpots({text})").as_str());
+    let text = SPOTS.lock().ok().and_then(|held| held.clone());
+    let said = match (eye_ok(), text) {
+        (true, Some(text)) => text,
+        _ => "null".to_owned(),
+    };
+    let script = CefString::from(format!("window.__pkrSpots && window.__pkrSpots({said})").as_str());
     if let Some(frame) = TRACKER_BROWSER
         .lock()
         .ok()
@@ -4626,9 +4689,11 @@ fn page_message(text: &str) {
             "tracker-opts-ask" => send_opts(),
             "tracker-spots" => {
                 let spots = value.get("s").cloned().unwrap_or(serde_json::Value::Null);
-                if let Ok(text) = serde_json::to_string(&spots) {
-                    if let Ok(mut held) = SPOTS.lock() {
-                        *held = Some(text);
+                if eye_ok() {
+                    if let Ok(text) = serde_json::to_string(&spots) {
+                        if let Ok(mut held) = SPOTS.lock() {
+                            *held = Some(text);
+                        }
                     }
                 }
                 send_spots();
@@ -4704,6 +4769,7 @@ fn page_message(text: &str) {
         if v3q(&who) && !N8K.swap(true, Ordering::Relaxed) {
             send_dex();
             ask_reach();
+            send_eye();
         }
     }
     let snapshot = Snapshot {
