@@ -1260,9 +1260,12 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // The wilds the channel is already sending, kept by id. Nothing is asked of the
   // server: the page reads the socket the game already has.
   var RING_M = 66;
-  // How far out the spawn spots are counted. The dial's own ring, so the odds describe
-  // exactly the ground the ring shows and the two can never disagree.
-  var AREA_M = RING_M;
+  // The ground the odds are counted over. A spawn is a small cluster, so a tight circle
+  // often holds too few points for a share to mean anything: this starts a little wider
+  // than the ring and grows a step at a time until it holds enough, then stops. Each step
+  // is a round number of metres, so the reading changes in clear jumps, not by the pixel.
+  var AREA_STEPS = [100, 150, 200, 250, 300];
+  var AREA_WANT = 20;
   var wilds = {};
   var far = {};
   var you = null;
@@ -1755,18 +1758,30 @@ const TRACKER_OVERLAY_JS: &str = r##"
     // come from the points themselves: each one is a wild, so the share of the points
     // nearby that belong to a species is the share of the spawns it gets.
     if (watched.length) {
-      var pts = spawnPoints(), were = [], counts = {}, total = 0;
+      var pts = spawnPoints(), spots = [], were = [], counts = {}, total = 0, areaM = AREA_STEPS[0];
+      // Every point that could count, with its distance, so the reach can be chosen first.
       for (var pi = 0; pi < pts.length; pi++) {
         var p = pts[pi];
         if (!p || !p.national || p.tame || p.herd !== undefined) continue;
         var pdx = p.x - you.x, pdz = p.z - you.z;
         var pd = Math.sqrt(pdx * pdx + pdz * pdz);
-        if (!pd || pd > AREA_M) continue;
+        if (pd) spots.push({ p: p, d: pd });
+      }
+      // Widen until the circle holds enough spawns to mean something, then stop.
+      for (var ai = 0; ai < AREA_STEPS.length; ai++) {
+        var reach = AREA_STEPS[ai], held = 0;
+        for (var hi = 0; hi < spots.length; hi++) if (spots[hi].d <= reach) held++;
+        areaM = reach;
+        if (held >= AREA_WANT) break;
+      }
+      for (var si = 0; si < spots.length; si++) {
+        if (spots[si].d > areaM) continue;
+        var q = spots[si].p;
         total++;
-        counts[p.national] = (counts[p.national] || 0) + 1;
+        counts[q.national] = (counts[q.national] || 0) + 1;
         for (var wi = 0; wi < watched.length; wi++) {
-          if (watched[wi] !== p.national) continue;
-          if (!were[wi] || pd < were[wi].d) were[wi] = { d: pd, x: p.x, z: p.z };
+          if (watched[wi] !== q.national) continue;
+          if (!were[wi] || spots[si].d < were[wi].d) were[wi] = { d: spots[si].d, x: q.x, z: q.z };
         }
       }
       var stats = [];
@@ -1778,7 +1793,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
         stats.push({
           n: watched[wi],
           p: share,
-          d: near ? Math.round(near.d) : -1
+          d: near ? Math.round(near.d) : -1,
+          a: areaM
         });
         if (near && near.d <= RING_M) {
           blips.push({

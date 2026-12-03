@@ -874,11 +874,11 @@
   function oddsFor(n) {
     var s = spotsBy[n];
     if (!s) return null;
-    if (!(s.d >= 0)) return { text: '\u2013', why: 'No spawn point of this one nearby' };
+    if (!(s.d >= 0)) return { text: '\u2013', why: 'No spawn point of this one within ' + s.a + ' m' };
     var pct = Math.round(s.p * 100);
     return {
       text: '<b>' + pct + '%</b> \u00B7 ' + s.d + ' m',
-      why: pct + '% of the spawn points nearby lay it \u00B7 nearest ' + s.d + ' m away'
+      why: pct + '% of the ' + s.a + ' m of ground around you brings it \u00B7 nearest ' + s.d + ' m away'
     };
   }
 
@@ -1116,7 +1116,7 @@
     if (list && list.length) {
       for (var i = 0; i < list.length; i++) {
         var s = list[i];
-        if (s && s.n) spotsBy[s.n] = { p: Number(s.p) || 0, d: Number(s.d) };
+        if (s && s.n) spotsBy[s.n] = { p: Number(s.p) || 0, d: Number(s.d), a: Number(s.a) || 0 };
       }
     }
     renderWatch();
