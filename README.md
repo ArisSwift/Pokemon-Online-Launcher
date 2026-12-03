@@ -25,7 +25,7 @@ There is a radar for hunting with. Press `F8` in the game and a small pod appear
 - The picker is a grid of the Pokemon you have met, searchable by name or number and filterable by type. There is a switch for shinies only.
 - Anything of yours close by is a dot on the dial. Anything past it is an arc on the outer ring, pointing the way it lies.
 - The pod makes a soft note when one of yours comes into range, and a brighter one when it is shiny. Every slot keeps its own note, so the sound alone says which one turned up.
-- Tap a coin on the dial and that one gets a distance tick while it is out: the closer it is, the faster it ticks.
+- Tap a coin on the dial and that one gets a distance tick when it is close: the closer it is, the faster it ticks.
 - With nothing around, the pod folds down to just the dial until something shows up.
 - The picker has a light look and a dark one, and remembers which you chose.
 
