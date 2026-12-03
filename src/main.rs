@@ -991,7 +991,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .chips:empty{display:none}",
     "#pkr .coin{width:22px;height:22px;display:grid;place-items:center;border-radius:50%;",
     "border:1px solid rgba(0,0,0,.28);background:var(--pin,#facc15);color:var(--pin-ink,#451a03);",
-    "font-size:10px;font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.38),0 1px 3px rgba(0,0,0,.45)}",
+    "font-size:10px;font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.38),0 1px 3px rgba(0,0,0,.45);",
+    "cursor:pointer;transition:box-shadow .15s ease,transform .15s ease}",
+    "#pkr .coin:hover{filter:brightness(1.12)}",
+    "#pkr .coin.on{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.5),0 0 0 2px #f5f7ff,",
+    "0 0 11px rgba(220,228,255,.5);transform:translateY(-1px)}",
     "#pkr .bar{display:flex;align-items:center;justify-content:space-between;padding:0 2px;margin-top:7px}",
     "#pkr .leds{display:flex;gap:5px}",
     "#pkr .leds i{width:6px;height:6px;border-radius:50%;opacity:.32;background:#fbbf24}",
@@ -1085,7 +1089,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
   try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
   place(saved ? saved.x : window.innerWidth - 250, saved ? saved.y : window.innerHeight - 400);
 
-  // Off until asked for. Shift+] is the switch, read here in the page rather than as a
+  // Off until asked for. F8 is the switch, read here in the page rather than as a
   // window accelerator, so it stays quiet while the player is typing in chat.
   var shown = false;
   function setShown(on) {
@@ -1499,9 +1503,35 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var lastChirp = 0;
   // When the nearness tick last sounded, and how close the nearest tracked one was.
   var lastTick = 0;
+  // Which coin on the dial is the one heard. -1 is none: the dial stays quiet and only
+  // an arrival rings, so nothing is chosen for him.
+  var listen = -1;
+
+  function drawChips() {
+    var chips = document.getElementById("pkr-chips");
+    var coins = "";
+    for (var i = 0; i < watched.length; i++) {
+      coins += '<i class="coin' + (i === listen ? " on" : "") + '" data-slot="' + i +
+        '" style="--pin:' + PINS[i] + '" title="Listen for this one">' + MARKS[i % 3] + "</i>";
+    }
+    chips.innerHTML = coins;
+  }
+
+  // A tap on a coin is the listen switch: that slot's note is the only one that ticks,
+  // and a second tap on the same coin closes the ear again.
+  document.getElementById("pkr-chips").addEventListener("click", function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest(".coin") : null;
+    if (!el) return;
+    var pick = Number(el.getAttribute("data-slot"));
+    if (!(pick >= 0)) return;
+    listen = listen === pick ? -1 : pick;
+    lastTick = Date.now();
+    drawChips();
+  });
 
   window.__pkrWatch = function (list, colors) {
     watched = (list || []).slice(0, 6);
+    if (listen >= watched.length) listen = -1;
     // One colour per slot, chosen in the window. Anything that is not a plain hex falls
     // back to that slot's own colour.
     for (var ci = 0; ci < 6; ci++) {
@@ -1509,12 +1539,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       PINS[ci] = typeof raw === "string" && /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : PINS_DEFAULT[ci];
     }
     hold = {};
-    var chips = document.getElementById("pkr-chips");
-    var coins = "";
-    for (var i = 0; i < watched.length; i++) {
-      coins += '<i class="coin" style="--pin:' + PINS[i] + '">' + MARKS[i % 3] + "</i>";
-    }
-    chips.innerHTML = coins;
+    drawChips();
     mine = [];
     tellTrack();
     askReach();
@@ -1539,7 +1564,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
       return;
     }
     var blips = [], rims = [], fresh = [], hits = 0, nearest = null, out = null;
-    var nearSlot = 0, farSlot = 0;
+    // How close each slot's own species is, so a tapped coin can tick on its distance.
+    var slotNear = [], slotOut = [];
     // The dial's up is north, the player's facing is radians about +x, so 90 turns
     // the arrow's apex from up to the way they are looking.
     var face = you.f === null || you.f === undefined ? null : 90 + (you.f * 180) / Math.PI;
@@ -1553,7 +1579,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
       if (d > RING_M) continue;
       if (!prevShown[w.id]) fresh.push(w);
       hits++;
-      if (nearest === null || d < nearest) { nearest = d; nearSlot = slot; }
+      if (nearest === null || d < nearest) nearest = d;
+      if (slotNear[slot] === undefined || d < slotNear[slot]) slotNear[slot] = d;
       blips.push({
         id: w.id,
         x: MID + (dx / RING_M) * SPAN,
@@ -1624,7 +1651,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var turn = (Math.atan2(hx, -hz) * 180) / Math.PI;
       if (h.turn !== undefined && Math.abs(((turn - h.turn + 540) % 360) - 180) < 15) turn = h.turn;
       h.turn = turn;
-      if (out === null || hd < out) { out = hd; farSlot = slot; }
+      if (out === null || hd < out) out = hd;
+      if (slotOut[slot] === undefined || hd < slotOut[slot]) slotOut[slot] = hd;
       // The game's own dial marks one past its ring with an arc of rough bearing on the
       // rim, not an arrow: the bearing is only known to within the arc, and it sits just
       // inside the casing so it never crowds the blips.
@@ -1638,20 +1666,21 @@ const TRACKER_OVERLAY_JS: &str = r##"
           (MID + RIM * Math.sin(a + half)).toFixed(2)
       });
     }
-    // A tick that quickens as the nearest tracked one closes in, the way the game's own
-    // radar ticks. One species at a time, the nearest, so six picks do not make a racket
-    // and the ear can still tell which slot it is by the note.
-    var tickD = nearest !== null ? nearest : out;
-    var tickSlot = nearest !== null ? nearSlot : farSlot;
-    if (shown && tickD !== null) {
-      // The game's own heat curve: slow at the edge, quick when it is on top of you.
-      var heat = 1 - Math.log(1 + tickD / 8) / Math.log(1 + 300 / 8);
-      heat = Math.max(0, Math.min(1, heat));
-      var gap = 3200 - 2800 * heat;
-      var ticked = Date.now();
-      if (ticked - lastTick > gap) {
-        lastTick = ticked;
-        chirp(NOTES[tickSlot < 0 ? 0 : tickSlot], 0.07, 0, 0.09 + 0.17 * heat);
+    // The coin tapped on the dial is the one that ticks: its own note, quicker as it
+    // closes in, and silent while it is not around. With no coin tapped the dial only
+    // speaks for an arrival, so he chooses what he listens to and nothing else.
+    if (shown && listen >= 0) {
+      var tickD = slotNear[listen] !== undefined ? slotNear[listen] : slotOut[listen];
+      if (tickD !== undefined) {
+        // The game's own heat curve: slow at the edge, quick when it is on top of you.
+        var heat = 1 - Math.log(1 + tickD / 8) / Math.log(1 + 300 / 8);
+        heat = Math.max(0, Math.min(1, heat));
+        var gap = 3200 - 2800 * heat;
+        var ticked = Date.now();
+        if (ticked - lastTick > gap) {
+          lastTick = ticked;
+          chirp(NOTES[listen], 0.07, 0, 0.09 + 0.17 * heat);
+        }
       }
     }
     // A herd stands in one spot, so five dots land in the same pixel and read as one.
