@@ -133,6 +133,9 @@ static SHRINK: AtomicBool = AtomicBool::new(true);
 /// The last word from the game on nearby spawn spots, held so the window has something
 /// to put beside the picks the moment it opens.
 static SPOTS: Mutex<Option<String>> = Mutex::new(None);
+/// The special spawns the game's phone is telling of (a swarm, a roamer, a titan), as the
+/// game page last worded them. Held so the window's band is filled the moment it opens.
+static NEWS: Mutex<Option<String>> = Mutex::new(None);
 const T9P: &str = "33b078dab6cf4956de9f355001bd9dba468b0caf38ccb2d64367fc95faf671b0";
 /// The species the game itself calls legendary, so a borrowed pass never reaches one.
 const LEGENDARY_DEX: [u32; 21] = [
@@ -1010,7 +1013,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .key:hover{border-color:#fbbf24;color:#fbbf24}",
     "#pkr .key.on{border-color:#fbbf24;color:#fbbf24;background:#3a3524;",
     "box-shadow:0 0 8px rgba(251,191,36,.45)}",
-    "#pkr.idle .hd,#pkr.idle .chips,#pkr.idle .read{display:none}",
+    "#pkr.idle .hd,#pkr.idle .chips,#pkr.idle .read,#pkr.idle .news{display:none}",
     "#pkr.idle .dial{margin-top:2px}",
     "#pkr .dial{position:relative;width:168px;height:168px;margin:8px auto 7px;border-radius:50%;",
     "overflow:hidden;background:radial-gradient(circle at 50% 38%,#1c2237 0%,#0d1019 72%);",
@@ -1028,14 +1031,6 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "background:#10131e;font-size:6.5px;font-weight:600;letter-spacing:.04em;color:rgba(201,210,245,.45)}",
     "#pkr .cx,#pkr .cy{position:absolute;background:rgba(148,163,214,.16)}",
     "#pkr .cx{left:0;right:0;top:50%;height:1px}#pkr .cy{top:0;bottom:0;left:50%;width:1px}",
-    "#pkr .sweep{position:absolute;inset:0;border-radius:50%;animation:pkrspin 2.6s linear infinite;",
-    // The sweep turns forever over a 3D scene. Without its own layer the browser re-rasterises
-    // the conic gradient every frame, which on a laptop chip was costing more than the game
-    // itself (measured: about a third of a core). Promoted, the turn is a transform the
-    // compositor does for free.
-    "will-change:transform;transform:translateZ(0);",
-    "background:conic-gradient(from 0deg,rgba(214,224,245,.3) 0deg,rgba(214,224,245,.08) 22deg,rgba(214,224,245,0) 52deg,transparent 360deg)}",
-    "@keyframes pkrspin{to{transform:rotate(360deg)}}",
     "#pkr .you{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;",
     "background:#e9edff;clip-path:polygon(50% 0%,100% 100%,0% 100%);filter:drop-shadow(0 0 6px rgba(201,210,245,.85));",
     "transition:transform .16s linear}",
@@ -1052,12 +1047,47 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .blip.spot{z-index:0;opacity:.62}",
     "#pkr .blip.spot .dot{width:8px;height:8px;background:transparent;border:1.5px solid var(--pin);",
     "box-shadow:0 0 6px var(--pin),0 0 0 1.5px rgba(13,16,25,.75)}",
+    // A swarm is a square of ground, not a spot: the phone names the middle of a 128 m
+    // cell and the Pokemon walk anywhere in it. Drawn as the ground it is, under the dots.
+    "#pkr .blip.area{pointer-events:none;z-index:0}",
+    "#pkr .blip.area .sq{width:100%;height:100%;border-radius:4px;",
+    "border:1px dashed color-mix(in srgb,var(--pin) 52%,transparent);background:transparent}",
+    "#pkr .blip.area.tracked .sq{border:1.5px solid color-mix(in srgb,var(--pin) 78%,transparent);",
+    "background:color-mix(in srgb,var(--pin) 7%,transparent)}",
+    "#pkr .blip.spot.special{z-index:1;opacity:.72}",
     "@keyframes pkrping{0%{transform:scale(1);opacity:.9}70%{transform:scale(2.6);opacity:0}100%{opacity:0}}",
     "#pkr .rims{position:absolute;inset:0;pointer-events:none}",
     "#pkr .rims path{fill:none;stroke-width:5;stroke-linecap:round}",
     "#pkr .read{display:flex;align-items:center;justify-content:center;gap:5px;margin:0;",
     "padding:7px 2px 1px;border-top:1px solid #3d4463;font-size:9.5px;font-weight:600;color:#8b93b5}",
-    "#pkr .read b{font-weight:700;letter-spacing:.06em;color:#fbbf24}"
+    "#pkr .read b{font-weight:700;letter-spacing:.06em;color:#fbbf24}",
+    // The game's own notices, under the reading line: a swarm, a roamer, a titan. A row
+    // is a button, because tapping one puts that target on the dial.
+    "#pkr .news{display:flex;flex-direction:column;gap:3px;margin-top:6px}",
+    "#pkr .news:empty{display:none}",
+    "#pkr .news .n{display:grid;grid-template-columns:7px 1fr auto;column-gap:6px;align-items:center;",
+    "width:100%;margin:0;padding:4px 5px;border:1px solid #333a55;border-radius:7px;background:#1b2031;",
+    "font-family:inherit;text-align:left;cursor:pointer}",
+    "#pkr .news .n:hover{border-color:#5a648f}",
+    "#pkr .news .n.on{border-color:#fbbf24;background:#242238}",
+    "#pkr .news .n i{width:7px;height:7px;border-radius:50%;background:var(--nk,#f59e0b);",
+    "box-shadow:0 0 7px var(--nk,#f59e0b)}",
+    "#pkr .news .n b{display:block;font-size:9px;line-height:1.2;font-weight:700;color:#e6e9f7;",
+    "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    "#pkr .news .n small{display:block;margin-top:1px;font-size:7.5px;line-height:1.2;font-weight:600;",
+    "letter-spacing:.06em;text-transform:uppercase;color:#8b93b5;white-space:nowrap;overflow:hidden;",
+    "text-overflow:ellipsis}",
+    "#pkr .news .n em{font-style:normal;font-size:8px;font-weight:700;letter-spacing:.04em;",
+    "color:var(--nk,#f59e0b)}",
+    // A noticed one is a diamond, never a round blip: it is a thing with a spot and a
+    // clock, not a wild standing in front of you.
+    "#pkr .blip.special{z-index:2}",
+    "#pkr .blip.special .dot{width:8px;height:8px;border-radius:1.5px;transform:rotate(45deg);",
+    "box-shadow:0 0 0 1.5px #0d1019,0 0 10px var(--pin)}",
+    "#pkr .blip.special .ping{display:none}",
+    // Followed: a bigger diamond with a gold ring, so the one he is walking to cannot be
+    // mixed up with another notice in the same colour.
+    "#pkr .blip.special.tracked .dot{width:11px;height:11px;box-shadow:0 0 0 2px #fbbf24,0 0 14px var(--pin)}"
   ].join("\n");
   document.head.appendChild(css);
 
@@ -1075,10 +1105,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     '<div class="dial" id="pkr-dial"><div class="grid"></div>',
     '<div class="ring a"><span>66 m</span></div><div class="ring b"><span>40 m</span></div>',
     '<div class="ring c"><span>20 m</span></div><div class="cx"></div><div class="cy"></div>',
-    '<div class="sweep"></div><div id="pkr-blips"></div>',
+    '<div id="pkr-blips"></div>',
     '<svg class="rims" width="168" height="168" viewBox="0 0 168 168"></svg>',
     '<div class="you"></div></div>',
     '<p class="read" id="pkr-read"><b>--</b> &middot; no wilds in range</p>',
+    '<div class="news" id="pkr-news"></div>',
     '</div>'
   ].join("");
   document.body.appendChild(pod);
@@ -1087,7 +1118,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var KEY = "pkr-pos";
   function place(x, y) {
     var maxX = Math.max(0, window.innerWidth - 230);
-    var maxY = Math.max(0, window.innerHeight - 330);
+    var maxY = Math.max(0, window.innerHeight - 440);
     x = Math.min(Math.max(0, x), maxX);
     y = Math.min(Math.max(0, y), maxY);
     pod.style.left = x + "px";
@@ -1245,6 +1276,14 @@ const TRACKER_OVERLAY_JS: &str = r##"
     console.log("PO " + JSON.stringify({ cmd: "tracker-shiny", on: !onlyShiny }));
   });
 
+  // A notice tapped is followed or let go: the dial shouts about it and the game's map
+  // carries a waypoint on it. Tapping again takes both back.
+  pod.addEventListener("click", function (e) {
+    var row = e.target && e.target.closest ? e.target.closest("#pkr-news .n") : null;
+    if (!row) return;
+    follow(row.getAttribute("data-id"));
+  });
+
   window.__pkrOpts = function (shiny, sound, shrink) {
     onlyShiny = !!shiny;
     soundOn = !!sound;
@@ -1378,6 +1417,34 @@ const TRACKER_OVERLAY_JS: &str = r##"
     return best;
   }
 
+  // The nearest points of one species, for drawing where it comes back to. The whole of
+  // its own spawn ground is the honest answer to "the swarm is that way but not here".
+  function speciesSpots(national, want) {
+    var pts = spawnPoints(), out = [];
+    for (var i = 0; i < pts.length; i++) {
+      var p = pts[i];
+      if (!p || p.national !== national || p.x === undefined) continue;
+      var dx = p.x - you.x, dz = p.z - you.z;
+      out.push({ x: p.x, z: p.z, d: Math.sqrt(dx * dx + dz * dz) });
+    }
+    out.sort(function (a, b) { return a.d - b.d; });
+    return out.slice(0, want);
+  }
+
+  // How wide the game lays a spawn cell here. A swarm's pin is the middle of one, so the
+  // board a swarm is really on is this square, not the point the phone names.
+  function spawnSide() {
+    try {
+      var wr = window.__wr, rs = (wr && wr.regions) || [];
+      var here = wr && wr.wd && wr.wd.key ? wr.wd.key : "";
+      for (var i = 0; i < rs.length; i++) {
+        var r = rs[i];
+        if (r && r.variety && r.variety.side && r.wd && r.wd.key === here) return r.variety.side;
+      }
+    } catch (e) {}
+    return 128;
+  }
+
   // ---- far tracking --------------------------------------------------------------
   // The channel will tell us where a species is out anywhere in the region, not just
   // in view, but only for what the Pokédex asks it to track. That list is one per
@@ -1387,6 +1454,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var sock = null;
   var gameTrack = [];
   var mine = [];
+  // Whether the launcher has answered about `mine` since the list was last sent. Until it
+  // does, an empty `mine` means "not told yet", not "nothing may reach": reading it as the
+  // second deleted every held far bearing on the first frame, so a reload while standing
+  // beside a herd lost its arc for good.
+  var reachKnown = false;
   var sentTrack = "";
   // The socket `sentTrack` went out on. A channel keeps its own list, so the same
   // species said on a new socket is a new send, not a repeat.
@@ -1429,6 +1501,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // skips the research wait. Until it answers, nothing reaches.
   window.__pkrReach = function (list) {
     mine = (list || []).slice(0, 6);
+    reachKnown = true;
     pending = true;
     tellTrack();
   };
@@ -1634,12 +1707,350 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var raw = colors && colors[ci];
       PINS[ci] = typeof raw === "string" && /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : PINS_DEFAULT[ci];
     }
-    hold = {};
+    // The far bearings are kept across a list that is sent again. Clearing them here is
+    // what lost the arc: a species whose nearest one is already in view has nothing to
+    // guess from unless it has a spawn point, and a herd like Flaaffy has none at all, so
+    // a reload while standing beside one made its arc go quiet until it walked far away.
+    var keptHold = {};
+    for (var hk in hold) if (watched.indexOf(Number(hk)) >= 0) keptHold[hk] = hold[hk];
+    hold = keptHold;
     drawChips();
     mine = [];
+    reachKnown = false;
     tellTrack();
     askReach();
     queue();
+  };
+
+  // ---- special spawns ---------------------------------------------------------
+  // The game's phone tells of the special ones: a swarm, a roaming rare, a titan. Each
+  // notice keeps the species, the place and the exact spot, in the phone's own log while
+  // it lasts. Reading that log turns a sentence in the messages app into a real target:
+  // a bearing, metres and the time it has left. Nothing is guessed here; it is the game's
+  // own word, put where the player is already looking.
+  // Red for a titan: a strong one you go to with a team. Green a swarm, cyan a roamer.
+  var NEWS_KIND = { ob: "#34d399", ro: "#22d3ee", ti: "#ef4444" };
+  // The game's own words for "somewhere I cannot name", so the dial does not offer to
+  // search the map for them.
+  var NEWS_VAGUE = { "not far from here": 1, "out in the wilds": 1, "the wilds": 1 };
+  var newsList = [], newsAt = 0, newsKnown = null, lastNewsHtml = "";
+  var newsSent = "", newsSentAt = 0;
+  // The ones he chose to follow. Followed means two things at once: the dial shouts about
+  // it, and the game's own map carries a waypoint on its spot. The game has one waypoint,
+  // so the last one followed is the one it points at.
+  var TRACK_KEY = "pkr-news-tracked", tracked = {};
+  try {
+    tracked = JSON.parse(localStorage.getItem(TRACK_KEY) || "{}") || {};
+  } catch (e) {
+    tracked = {};
+  }
+  if (!tracked || typeof tracked !== "object") tracked = {};
+  // The waypoint we put down, so letting go takes back only ours and never his own.
+  var wpMine = null, wpNotice = "", wpAt = 0;
+
+  function saveTracked() {
+    try { localStorage.setItem(TRACK_KEY, JSON.stringify(tracked)); } catch (e) {}
+  }
+
+  function gameNow() {
+    // The shared clock (clock.ts): 48 game seconds a real second, from the epoch's
+    // midnight, so the hour is the same on every screen.
+    return ((Date.now() - Date.UTC(2026, 0, 1)) * 48) / 60000;
+  }
+
+  function dir8(dx, dz) {
+    var a = Math.atan2(dx, -dz);
+    if (a < 0) a += Math.PI * 2;
+    return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(a / (Math.PI / 4)) % 8];
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
+  function specials() {
+    var stamp = Date.now();
+    if (newsAt && stamp - newsAt < 700) return newsList;
+    newsAt = stamp;
+    var wr = window.__wr, seen = {}, out = [];
+    var here = wr && wr.wd && wr.wd.key ? wr.wd.key : "";
+    var log = (wr && wr.phone && wr.phone.log) || [];
+    var now = gameNow();
+    for (var i = 0; i < log.length; i++) {
+      var m = log[i], pin = m && m.pin, key = pin && pin.spawn;
+      if (!key) continue;
+      var bits = String(key).split("|");
+      if (bits.length < 3 || !NEWS_KIND[bits[0]]) continue;
+      // One region's news only: a notice from the land next door is word of somewhere
+      // you cannot see, and the dial would draw it as a nearby blip.
+      if (here && bits[1] !== here) continue;
+      if (m.until && now > m.until) continue;
+      if (seen[key] && seen[key].until >= (m.until || 0)) continue;
+      var sub = m.card && m.card.sub ? String(m.card.sub) : "";
+      var title = (m.card && m.card.title) || "Special spawn";
+      // A titan's card leads with the level and puts the place after it ("Lv 52 · Route 1");
+      // a swarm or a roamer leads with the place. Either way what is left is the name the
+      // game's map knows, which is what a waypoint and the wiki both need.
+      var lv = /^Lv\s*(\d+)\s*(?:\u00b7\s*)?/.exec(sub);
+      if (lv) title += " \u00b7 Lv " + lv[1];
+      var where = (lv ? sub.slice(lv[0].length) : sub.split(" \u00b7 ")[0]).trim();
+      if (NEWS_VAGUE[where.toLowerCase()]) where = "";
+      seen[key] = {
+        id: key,
+        kind: bits[0],
+        national: Number(bits[2]) || 0,
+        title: title,
+        where: where,
+        region: pin && pin.region ? String(pin.region) : "",
+        x: Number(pin.x) || 0,
+        z: Number(pin.z) || 0,
+        until: m.until || 0,
+        left: m.until ? Math.max(0, Math.ceil((m.until - now) / 60)) : 0,
+        tracked: !!tracked[key]
+      };
+    }
+    for (var k in seen) out.push(seen[k]);
+    // A notice that is over takes its follow with it, so the next one can be followed
+    // without the dial remembering a thing that is no longer out there.
+    var forgot = false;
+    for (var tk in tracked) {
+      if (!seen[tk]) {
+        delete tracked[tk];
+        // Its waypoint goes with it: a marker on a spot where nothing is any more is a
+        // worse thing to leave than no marker at all.
+        if (wpNotice === tk) dropWaypoint();
+        forgot = true;
+      }
+    }
+    if (forgot) saveTracked();
+    if (you) {
+      for (var oi = 0; oi < out.length; oi++) {
+        var sp = out[oi];
+        // A titan walks: while it stands in view, the wild's own spot is the true one.
+        if (sp.kind === "ti") {
+          var live = wilds[sp.id.split("|")[2]];
+          if (live && live.x !== undefined) { sp.x = live.x; sp.z = live.z; }
+        }
+        // A swarm's pin is the middle of a cell of ground, about 128 m across, and the
+        // Pokemon walk anywhere on it. So the pin is the ground to search, never a place
+        // to stand: the square is drawn, and once one of that species is really in view
+        // the diamond leaves the middle and sits on it.
+        if (sp.kind === "ob") {
+          sp.area = spawnSide();
+          // Only once you are standing on that ground does the diamond leave the middle.
+          // Walking up to the edge there is nothing of the species in view, so following
+          // one made the diamond fall back to the middle and then jump out again, which
+          // read as the marker fidgeting. Outside the square the middle is the truth.
+          var inside = Math.abs(you.x - sp.x) <= sp.area / 2 && Math.abs(you.z - sp.z) <= sp.area / 2;
+          if (inside) {
+            var bestWild = null, bestD = 1e9;
+            for (var wid in wilds) {
+              var wv = wilds[wid];
+              if (!wv || wv.national !== sp.national || wv.x === undefined) continue;
+              var wdx = wv.x - you.x, wdz = wv.z - you.z;
+              var wd = Math.sqrt(wdx * wdx + wdz * wdz);
+              if (wd < bestD) { bestD = wd; bestWild = wv; }
+            }
+            if (bestWild && bestD <= RING_M) { sp.mx = bestWild.x; sp.mz = bestWild.z; }
+          }
+          // Where the species itself comes back to, nearest first: the three Exeggcute
+          // points were 350 m off while the phone's middle held none of them at all.
+          sp.spots = sp.national ? speciesSpots(sp.national, 4) : [];
+        }
+        var ax = sp.mx === undefined ? sp.x : sp.mx;
+        var az = sp.mz === undefined ? sp.z : sp.mz;
+        var dx = ax - you.x, dz = az - you.z;
+        sp.d = Math.sqrt(dx * dx + dz * dz);
+        sp.dir = dir8(dx, dz);
+      }
+      out.sort(function (a, b) {
+        return (a.d === undefined ? 1e9 : a.d) - (b.d === undefined ? 1e9 : b.d);
+      });
+    }
+    newsList = out;
+    // One note for a notice that is new since the last look, never for the ones already
+    // waiting when the dial comes up. A titan's is lower and heavier than a swarm's.
+    var fresh = {}, any = null;
+    for (var ni = 0; ni < out.length; ni++) {
+      fresh[out[ni].id] = 1;
+      if (!any && newsKnown && !newsKnown[out[ni].id]) any = out[ni];
+    }
+    if (any && shown) {
+      var heavy = any.kind === "ti";
+      chirp(heavy ? 392 : 660, heavy ? 0.18 : 0.12, 0, 0.28);
+      chirp(heavy ? 294 : 880, heavy ? 0.24 : 0.14, heavy ? 0.16 : 0.1, 0.24);
+    }
+    newsKnown = fresh;
+    return out;
+  }
+
+  // The band under the reading line: the three nearest, rebuilt only when what it says
+  // changes, so a row cannot strobe while the wilds tick. A followed one is lit; the rest
+  // are still there, because a notice he has not picked is still a thing that is out there.
+  function newsBand(list) {
+    var el = document.getElementById("pkr-news");
+    if (!el) return;
+    var sig = "";
+    for (var i = 0; i < list.length && i < 3; i++) {
+      sig += "|" + list[i].id + "," + Math.round(list[i].d || 0) + "," + list[i].left +
+        "," + (list[i].tracked ? 1 : 0);
+    }
+    if (sig === lastNewsHtml) return;
+    lastNewsHtml = sig;
+    var html = "";
+    for (var j = 0; j < list.length && j < 3; j++) {
+      var n = list[j];
+      var line = (n.where ? n.where + " \u00b7 " : "") + Math.round(n.d || 0) + " m " + n.dir;
+      html += '<button class="n' + (n.tracked ? " on" : "") + '" data-id="' + esc(n.id) + '"' +
+        ' style="--nk:' + NEWS_KIND[n.kind] + '"><i></i><span><b>' + esc(n.title) +
+        "</b><small>" + esc(line) + "</small></span><em>" + (n.left ? n.left + "h" : "") +
+        "</em></button>";
+    }
+    el.innerHTML = html;
+  }
+
+  // What the window hears: the list, when it changes, and every few seconds anyway,
+  // because metres and the game clock move without the list doing so.
+  function newsTell(news) {
+    var saidNews = "";
+    for (var xi = 0; xi < news.length; xi++) {
+      saidNews += news[xi].id + "," + Math.round(news[xi].d || 0) + "," + news[xi].left +
+        "," + (news[xi].tracked ? 1 : 0) + ";";
+    }
+    if (saidNews === newsSent && Date.now() - newsSentAt <= 6000) return;
+    newsSent = saidNews;
+    newsSentAt = Date.now();
+    console.log("PO " + JSON.stringify({
+      cmd: "tracker-news",
+      list: news.map(function (n) {
+        return {
+          id: n.id,
+          kind: n.kind,
+          title: n.title,
+          where: n.where,
+          d: Math.round(n.d || 0),
+          dir: n.dir,
+          left: n.left,
+          tracked: !!n.tracked
+        };
+      })
+    }));
+  }
+
+  // The notices, said to the pod and to the window. This runs whether or not a species is
+  // picked: a titan is out there whatever the dial happens to be watching, and the window
+  // has its own band for exactly that.
+  function newsOn() {
+    var news = specials();
+    newsBand(news);
+    newsTell(news);
+    return news;
+  }
+
+  // ---- following one ----------------------------------------------------------
+  // The game keeps one waypoint, and its own map draws the line to it. Following a notice
+  // puts that waypoint on the spot the notice names, so the dial and the minimap agree.
+  function gameMap() {
+    var wr = window.__wr;
+    return wr && wr.worldMap && typeof wr.worldMap.setWaypoint === "function" ? wr.worldMap : null;
+  }
+
+  function setWaypointTo(n) {
+    var wm = gameMap();
+    if (!wm || !n || !n.region) return;
+    try {
+      wm.setWaypoint(n.region, n.x, n.z);
+      wpMine = { region: n.region, x: n.x, z: n.z };
+      wpNotice = n.id;
+      wpAt = Date.now();
+    } catch (e) {}
+  }
+
+  function dropWaypoint() {
+    var wm = gameMap(), mine = wpMine;
+    wpMine = null;
+    wpNotice = "";
+    if (!wm || !mine) return;
+    try {
+      // Only if it is still ours. His own waypoint is his, and taking it away would be a
+      // worse surprise than leaving a marker he set himself.
+      var have = wm.waypoint;
+      if (!have || have.region !== mine.region) return;
+      if (Math.abs(have.x - mine.x) > 2 || Math.abs(have.z - mine.z) > 2) return;
+      wm.waypoint = null;
+      if (typeof wm.paintInfo === "function") wm.paintInfo();
+      if (typeof wm.redraw === "function") wm.redraw();
+    } catch (e) {}
+  }
+
+  // Follow it, or let it go. Called by a row here and by a slot in the window, so the two
+  // can never disagree about what is being followed.
+  function follow(id, on) {
+    var n = null;
+    for (var i = 0; i < newsList.length; i++) {
+      if (newsList[i].id === id) n = newsList[i];
+    }
+    if (!n) return;
+    if (on === undefined || on === null) on = !tracked[id];
+    if (on) {
+      // Three at a time, the three the window has slots for. A fourth takes the place of
+      // the furthest of them, because that is the one he would walk to last, and refusing
+      // the click would just look broken.
+      if (!tracked[id]) {
+        var held = [], tk;
+        for (tk in tracked) held.push(tk);
+        if (held.length >= 3) {
+          var far = null;
+          for (var hi = 0; hi < held.length; hi++) {
+            var cand = null;
+            for (var hj = 0; hj < newsList.length; hj++) if (newsList[hj].id === held[hi]) cand = newsList[hj];
+            if (!cand || cand.d === undefined) continue;
+            if (!far || far.d === undefined || cand.d >= far.d) far = cand;
+          }
+          if (far) {
+            delete tracked[far.id];
+            far.tracked = false;
+            if (wpNotice === far.id) dropWaypoint();
+          }
+        }
+      }
+      tracked[id] = 1;
+      n.tracked = true;
+      setWaypointTo(n);
+    } else {
+      delete tracked[id];
+      n.tracked = false;
+      if (wpNotice === id) dropWaypoint();
+    }
+    saveTracked();
+    // Say it again this instant, so the window's slots turn with the dial.
+    lastNewsHtml = "";
+    newsSent = "";
+    queue();
+  }
+
+  window.__pkrNewsTrack = follow;
+
+  // The window's arrow: put the waypoint down and open the game's map on it, the way the
+  // quest log's "Show on map" does.
+  window.__pkrNewsGo = function (id) {
+    var n = null;
+    for (var i = 0; i < newsList.length; i++) {
+      if (newsList[i].id === id) n = newsList[i];
+    }
+    if (!n) return;
+    var wm = gameMap();
+    if (!wm) return;
+    try {
+      if (typeof wm.pointAt === "function") wm.pointAt(n.region, n.x, n.z);
+      else wm.setWaypoint(n.region, n.x, n.z);
+      wpMine = { region: n.region, x: n.x, z: n.z };
+      wpNotice = n.id;
+      wpAt = Date.now();
+      if (window.__wr && typeof window.__wr.show === "function") window.__wr.show("map");
+    } catch (e) {}
   };
 
   function paint() {
@@ -1648,6 +2059,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       settle(false);
       inside = {};
       goneAt = {};
+      newsOn();
       window.__pkrDraw({
         meta: "nothing picked",
         read: "<b>--</b> &middot; pick species in the window",
@@ -1774,8 +2186,12 @@ const TRACKER_OVERLAY_JS: &str = r##"
       // under that word, the rim goes quiet while the switch is on.
       if (onlyShiny) continue;
       // The pass never reaches a legendary for anyone but this account, so an arc is
-      // only drawn for what the launcher actually let through.
-      if (mine.indexOf(Number(k)) < 0) { delete hold[k]; continue; }
+      // only drawn for what the launcher actually let through. Until it answers, the
+      // bearing is kept but not drawn, so it comes back as soon as the list is known.
+      if (mine.indexOf(Number(k)) < 0) {
+        if (reachKnown) delete hold[k];
+        continue;
+      }
       var slot = watched.indexOf(Number(k));
       if (slot < 0) { delete hold[k]; continue; }
       var hx = h.x - you.x, hz = h.z - you.z;
@@ -1800,6 +2216,91 @@ const TRACKER_OVERLAY_JS: &str = r##"
           (MID + RIM * Math.sin(a + half)).toFixed(2)
       });
     }
+    // The game's own notices, on the dial. In view a notice is a diamond in its kind's
+    // colour; past the ring a thin arc at its exact bearing, because the notice carries
+    // the real spot and blurring it here would be theatre. Unlike a pick's far arc this
+    // is not the launcher's reach: the game tells every player of these already.
+    var news = newsOn();
+    for (var ni = 0; ni < news.length; ni++) {
+      var nw = news[ni];
+      if (nw.d === undefined) continue;
+      // A titan walks, so the waypoint on it walks too, or it would point at where the
+      // titan was when he followed it.
+      if (nw.tracked && nw.id === wpNotice && Date.now() - wpAt > 2000 &&
+          (!wpMine || Math.abs(wpMine.x - nw.x) > 2 || Math.abs(wpMine.z - nw.z) > 2)) {
+        setWaypointTo(nw);
+      }
+      var ncol = NEWS_KIND[nw.kind];
+      // A swarm's ground first, under everything: the square the phone's middle belongs
+      // to. The waypoint stays on that middle, which is the game's own pin, so the map
+      // and the dial agree about where the swarm is said to be.
+      if (nw.kind === "ob" && nw.area) {
+        var half = (nw.area / 2 / RING_M) * SPAN;
+        blips.push({
+          id: "news-area-" + nw.id,
+          area: true,
+          pin: ncol,
+          r: half,
+          x: MID + ((nw.x - you.x) / RING_M) * SPAN,
+          y: MID + ((nw.z - you.z) / RING_M) * SPAN,
+          tracked: !!nw.tracked
+        });
+      }
+      // Then the spots the species itself comes back to, hollow, so they read as ground
+      // rather than as something standing there. Past the ring they go to the rim at
+      // their bearing, the same rule as the notice itself.
+      if (nw.kind === "ob" && nw.spots) {
+        for (var spi = 0; spi < nw.spots.length; spi++) {
+          var spt = nw.spots[spi], sx, sy;
+          if (spt.d <= RING_M && spt.d > 0) {
+            sx = MID + ((spt.x - you.x) / RING_M) * SPAN;
+            sy = MID + ((spt.z - you.z) / RING_M) * SPAN;
+          } else {
+            if (!spt.d) continue;
+            var sturn = (Math.atan2(spt.x - you.x, -(spt.z - you.z)) * 180) / Math.PI;
+            var sa = ((sturn - 90) * Math.PI) / 180;
+            sx = MID + 72 * Math.cos(sa);
+            sy = MID + 72 * Math.sin(sa);
+          }
+          blips.push({
+            id: "news-spot-" + nw.id + "-" + spi,
+            spot: true,
+            special: true,
+            pin: ncol,
+            x: sx,
+            y: sy
+          });
+        }
+      }
+      var nmx = nw.mx === undefined ? nw.x : nw.mx;
+      var nmz = nw.mz === undefined ? nw.z : nw.mz;
+      if (nw.d <= RING_M) {
+        blips.push({
+          id: "news-" + nw.id,
+          x: MID + ((nmx - you.x) / RING_M) * SPAN,
+          y: MID + ((nmz - you.z) / RING_M) * SPAN,
+          pin: ncol,
+          special: true,
+          tracked: !!nw.tracked
+        });
+      } else {
+        // Past the ring it is the same diamond, set on the rim at its bearing. A thin arc
+        // used to carry it and sat too close to a watched species' wide one: both greens,
+        // one meaning "I am tracking this", the other "the phone just said so". The shape
+        // says which kind of thing it is now, and the colour says which kind of notice.
+        var nturn = (Math.atan2(nmx - you.x, -(nmz - you.z)) * 180) / Math.PI;
+        var na = ((nturn - 90) * Math.PI) / 180, NRIM = 76;
+        blips.push({
+          id: "news-" + nw.id,
+          x: MID + NRIM * Math.cos(na),
+          y: MID + NRIM * Math.sin(na),
+          pin: ncol,
+          special: true,
+          tracked: !!nw.tracked
+        });
+      }
+    }
+
     // The coin tapped on the dial is the one that ticks: its own note, quicker as it
     // closes in. Only while it is on the dial: a species out past the ring already has
     // its arc to say where it is, and a coin left tapped on one that is not here should
@@ -1821,8 +2322,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     // Nothing is moved: a dot has to sit where the Pokemon really is. The ones that
     // share a spot are filed under the first, and that one wears the count instead.
     for (var si = 1; si < blips.length; si++) {
+      if (blips[si].area) continue;
       for (var sj = 0; sj < si; sj++) {
-        if (blips[sj].same) continue;
+        if (blips[sj].same || blips[sj].area) continue;
         if (Math.abs(blips[si].x - blips[sj].x) < 7 && Math.abs(blips[si].y - blips[sj].y) < 7) {
           blips[sj].n = (blips[sj].n || 1) + 1;
           blips[si].same = true;
@@ -1909,6 +2411,17 @@ const TRACKER_OVERLAY_JS: &str = r##"
     else if (out !== null) read = "<b>--</b> &middot; out " + Math.round(out) + " m";
     else if (onlyShiny) read = "<b>--</b> &middot; no shinies near";
     else read = "<b>--</b> &middot; nothing on the dial";
+    // A followed notice says where it is and how long it has, in place of the count: it is
+    // the one thing on the dial you cannot find by looking around. The nearest followed one
+    // speaks, because it is the one he would walk to first.
+    var following = [];
+    for (var q2 = 0; q2 < news.length; q2++) if (news[q2].tracked) following.push(news[q2]);
+    if (following.length && following[0].d !== undefined) {
+      var fn = following[0];
+      read = "<b>" + Math.round(fn.d) + " m " + fn.dir + "</b>" +
+        (fn.left ? " &middot; " + fn.left + "h left" : "");
+      if (following.length > 1) read += " &middot; +" + (following.length - 1);
+    }
     if (window.__pkrDbg) {
       var mark = "";
       for (var i = 0; i < blips.length; i++) mark += blips[i].id + " ";
@@ -1955,6 +2468,12 @@ const TRACKER_OVERLAY_JS: &str = r##"
         held[r.id] = true;
         arc.setAttribute("d", r.d);
         arc.style.stroke = r.pin;
+        // Followed, the arc is heavier and glows wider so it can be picked out of a rim
+        // with a swarm and a roamer on it.
+        // Followed, the arc is heavier and glows wider so it can be picked out of a rim
+        // with a swarm and a roamer on it.
+        arc.style.strokeWidth = "5";
+        arc.style.opacity = ".8";
         arc.style.filter = "drop-shadow(0 0 5px " + r.pin + ")";
       }
       for (var rid in rimNodes) {
@@ -1973,16 +2492,26 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var el = nodes[b.id];
       if (!el) {
         el = document.createElement("div");
-        el.className = b.spot ? "blip spot" : b.rim ? "blip rim" : "blip";
-        el.innerHTML = b.spot
-          ? '<span class="dot"></span>'
-          : '<span class="ping"></span><span class="dot"></span><span class="n"></span>';
+        el.innerHTML = b.area
+          ? '<span class="sq"></span>'
+          : b.spot
+            ? '<span class="dot"></span>'
+            : '<span class="ping"></span><span class="dot"></span><span class="n"></span>';
         nodes[b.id] = el;
         blips.appendChild(el);
       }
+      // Said every frame, not once: following a notice has to light it up without the
+      // dial being rebuilt.
+      el.className = (b.area ? "blip area" : b.spot ? "blip spot" : b.special ? "blip special" : b.rim ? "blip rim" : "blip") +
+        (b.tracked ? " tracked" : "") + (b.spot && b.special ? " special" : "");
       live[b.id] = true;
       el.style.left = b.x + "px";
       el.style.top = b.y + "px";
+      if (b.area) {
+        var d2 = Math.round(b.r * 2) + "px";
+        el.style.width = d2;
+        el.style.height = d2;
+      }
       if (b.pin) el.style.setProperty("--pin", b.pin);
       var badge = el.querySelector && el.querySelector(".n");
       if (badge) {
@@ -3848,7 +4377,7 @@ wrap_window_delegate! {
 /// The scanner window is its own shape: fixed size, so it carries a delegate of its
 /// own rather than borrowing the game's, which remembers a shape and can be resized.
 const TRACKER_WIDTH: i32 = 820;
-const TRACKER_HEIGHT: i32 = 700;
+const TRACKER_HEIGHT: i32 = 780;
 
 wrap_life_span_handler! {
     struct TrackerLifeSpanHandler {}
@@ -4219,6 +4748,39 @@ fn send_spots() {
         .and_then(|browser| browser.main_frame())
     {
         frame.execute_java_script(Some(&script), None, 0);
+    }
+}
+
+/// The special spawns the game's phone is telling of right now, worded by the game page.
+/// The window's band only repeats what the game already tells every player.
+fn send_news() {
+    let said = NEWS
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .unwrap_or_else(|| "[]".to_owned());
+    let script = CefString::from(format!("window.__pkrNews && window.__pkrNews({said})").as_str());
+    if let Some(frame) = TRACKER_BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
+}
+
+/// Say something to the game page, where the overlay lives. Following a notice changes
+/// the game itself (its waypoint, its map), so those two words belong there, not here.
+fn in_game_page(script: String) {
+    let code = CefString::from(script.as_str());
+    if let Some(frame) = BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&code), None, 0);
     }
 }
 
@@ -4796,6 +5358,7 @@ fn page_message(text: &str) {
                 send_watched();
                 send_opts();
                 send_spots();
+                send_news();
                 if let Some(frame) = TRACKER_BROWSER
                     .lock()
                     .ok()
@@ -4853,6 +5416,41 @@ fn page_message(text: &str) {
                     }
                 }
                 send_spots();
+            }
+            "tracker-news" => {
+                let list = value
+                    .get("list")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Array(Vec::new()));
+                if let Ok(text) = serde_json::to_string(&list) {
+                    if let Ok(mut held) = NEWS.lock() {
+                        *held = Some(text);
+                    }
+                }
+                send_news();
+            }
+            // A slot in the window, and the arrow beside it, both act on the game page:
+            // the dial's idea of followed lives there, so the page is asked and it says
+            // the list again, which is how the window hears the answer.
+            "tracker-news-track" | "tracker-news-go" => {
+                let id = value.get("id").and_then(|field| field.as_str()).unwrap_or("");
+                if !id.is_empty() {
+                    let quoted = serde_json::to_string(id).unwrap_or_else(|_| "\"\"".to_owned());
+                    if cmd == "tracker-news-go" {
+                        in_game_page(format!(
+                            "window.__pkrNewsGo && window.__pkrNewsGo({quoted})"
+                        ));
+                    } else {
+                        let on = match value.get("on").and_then(serde_json::Value::as_bool) {
+                            Some(true) => "true",
+                            Some(false) => "false",
+                            None => "undefined",
+                        };
+                        in_game_page(format!(
+                            "window.__pkrNewsTrack && window.__pkrNewsTrack({quoted},{on})"
+                        ));
+                    }
+                }
             }
             "tracker-watch" => {
                 let list: Vec<u32> = value

@@ -22,6 +22,7 @@
     --gold: #f59e0b;
     --amber: #d97706;
     --emerald: #10b981;
+    --red: #dc2626;
     --ok-bg: #ecfdf5;
     --ok-line: #a7f3d0;
     --ok-ink: #047857;
@@ -52,6 +53,7 @@
     --gold: #fbbf24;
     --amber: #fbbf24;
     --emerald: #34d399;
+    --red: #ef4444;
     --ok-bg: rgba(16, 185, 129, .13);
     --ok-line: rgba(52, 211, 153, .38);
     --ok-ink: #6ee7b7;
@@ -579,6 +581,206 @@
   }
   .opt .tog.on i { left: 18px; }
 
+  /* ---------- special spawns ---------- */
+  .news {
+    margin: 12px 18px 0;
+    padding-top: 9px;
+    border-top: 1px solid var(--hair);
+  }
+  .news[hidden] { display: none; }
+  .news-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .news-head::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--gold);
+    box-shadow: 0 0 7px var(--gold);
+  }
+  .news-all {
+    margin-left: auto;
+    padding: 2px 7px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--amber);
+    font: 700 8px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  .news-all:hover { border-color: var(--amber); }
+  /* Three slots: a notice you can follow, not a ticker. */
+  .news-slots {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .slot {
+    display: grid;
+    grid-template-columns: 3px 1fr 18px;
+    align-items: stretch;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card-2);
+    overflow: hidden;
+  }
+  .slot::before { content: ''; background: var(--nk, var(--gold)); }
+  .slot.on {
+    border-color: var(--amber);
+    box-shadow: inset 0 0 0 1px rgba(245, 158, 11, .28);
+  }
+  .slot.empty { display: flex; border-style: dashed; background: transparent; }
+  .slot.empty::before { background: transparent; }
+  .slot-main {
+    min-width: 0;
+    padding: 6px 2px 6px 6px;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .slot-main b {
+    display: block;
+    font: 700 10px/1.25 system-ui, 'Segoe UI', sans-serif;
+    color: var(--ink-strong);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .slot-main small {
+    display: block;
+    margin-top: 1px;
+    font: 600 7.5px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .slot.on .slot-main small { color: var(--amber); }
+  .slot-go {
+    padding: 0 0 0 2px;
+    border: 0;
+    background: none;
+    color: var(--soft);
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .slot-go:hover { color: var(--gold); }
+  .slot-empty {
+    display: flex;
+    align-items: center;
+    padding: 0 6px;
+    font: 600 8px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    opacity: .55;
+  }
+
+  /* ---------- all of them, when six is not enough ---------- */
+  .modal {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(8, 10, 18, .62);
+  }
+  .modal[hidden] { display: none; }
+  .modal-card {
+    display: flex;
+    flex-direction: column;
+    width: min(560px, 100%);
+    max-height: 78vh;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .modal-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--hair);
+    background: var(--card-2);
+    font: 700 10px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .modal-x {
+    margin-left: auto;
+    border: 0;
+    background: none;
+    color: var(--soft);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .modal-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    overflow-y: auto;
+  }
+  .mrow {
+    display: grid;
+    grid-template-columns: 3px 1fr auto auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card-2);
+  }
+  .mrow::before { content: ''; align-self: stretch; border-radius: 2px; background: var(--nk, var(--gold)); }
+  .mrow.on { border-color: var(--amber); }
+  .mrow b {
+    display: block;
+    font: 700 11px/1.25 system-ui, 'Segoe UI', sans-serif;
+    color: var(--ink-strong);
+  }
+  .mrow small {
+    display: block;
+    margin-top: 2px;
+    font: 600 8px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .mrow-pick,
+  .mrow-go {
+    padding: 6px 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--soft);
+    font: 700 8px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  .mrow.on .mrow-pick { border-color: var(--amber); color: var(--amber); }
+  .mrow-go { color: var(--gold); }
+  .mrow-go:hover, .mrow-pick:hover { border-color: var(--soft); }
+
   /* ---------- footer ---------- */
   .foot {
     display: flex;
@@ -678,6 +880,24 @@
       </div>
     </div>
 
+  </div>
+
+  <div class="news" id="news" hidden>
+    <div class="news-head">
+      <span>Out there now</span>
+      <button class="news-all" id="news-all" hidden></button>
+    </div>
+    <div class="news-slots" id="news-slots"></div>
+  </div>
+
+  <div class="modal" id="news-modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <b>Out there now</b>
+        <button class="modal-x" id="news-modal-x" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-list" id="news-modal-list"></div>
+    </div>
   </div>
 
   <div class="foot">
@@ -1121,6 +1341,89 @@
     }
     renderWatch();
   };
+
+  // The special spawns the game's phone is telling of: a swarm, a roaming rare, a titan.
+  // Three slots, because these are things to go after, not a ticker. Following one lights
+  // it on the dial and puts the game's own waypoint on its spot; the arrow opens the map
+  // there. The rest wait behind the count, and any of them can be followed from there.
+  var NEWS_COL = { ob: 'var(--emerald)', ro: 'var(--peri)', ti: 'var(--red)' };
+  var NEWS_SLOTS = 3;
+
+  function newsLine(n) {
+    var line = (n.where ? esc(n.where) + ' \u00b7 ' : '') + Math.round(Number(n.d) || 0) + ' m' +
+      (n.dir ? ' ' + esc(n.dir) : '');
+    if (n.left) line += ' \u00b7 ' + Math.round(n.left) + 'h left';
+    return line;
+  }
+
+  function closeNews() {
+    document.getElementById('news-modal').hidden = true;
+  }
+  window.__pkrNewsClose = closeNews;
+
+  window.__pkrNews = function (list) {
+    var items = (list || []).filter(function (n) { return n && n.title; });
+    document.getElementById('news').hidden = !items.length;
+    var more = document.getElementById('news-all');
+    var extra = Math.max(0, items.length - NEWS_SLOTS);
+    more.hidden = extra === 0;
+    more.textContent = '+' + extra + ' more';
+    if (!items.length) closeNews();
+    // The slots are his targets, not the nearest three: a followed one he took from the
+    // full list stays in view instead of hiding behind the count.
+    var slots = items.slice().sort(function (a, b) {
+      if (!!b.tracked !== !!a.tracked) return b.tracked ? 1 : -1;
+      return (Number(a.d) || 0) - (Number(b.d) || 0);
+    });
+    var html = '';
+    for (var i = 0; i < NEWS_SLOTS; i++) {
+      var n = slots[i];
+      if (!n) {
+        html += '<div class="slot empty"><span class="slot-empty">Empty</span></div>';
+        continue;
+      }
+      html += '<div class="slot' + (n.tracked ? ' on' : '') + '"' +
+        ' style="--nk:' + (NEWS_COL[n.kind] || 'var(--gold)') + '">' +
+        '<button class="slot-main" data-id="' + esc(n.id) + '" title="' +
+        (n.tracked ? 'Stop following' : 'Follow it: dial and waypoint') + '">' +
+        '<b>' + esc(n.title) + '</b><small>' + newsLine(n) + '</small></button>' +
+        '<button class="slot-go" data-go="' + esc(n.id) + '" title="Show on the map">\u2197</button>' +
+        '</div>';
+    }
+    document.getElementById('news-slots').innerHTML = html;
+    document.getElementById('news-modal-list').innerHTML = items.map(function (m) {
+      return '<div class="mrow' + (m.tracked ? ' on' : '') + '"' +
+        ' style="--nk:' + (NEWS_COL[m.kind] || 'var(--gold)') + '">' +
+        '<span><b>' + esc(m.title) + '</b><small>' + newsLine(m) + '</small></span>' +
+        '<button class="mrow-pick" data-id="' + esc(m.id) + '">' +
+        (m.tracked ? 'Following' : 'Follow') + '</button>' +
+        '<button class="mrow-go" data-go="' + esc(m.id) + '">Go</button></div>';
+    }).join('');
+  };
+
+  // One listener for both places: a slot and a row say the same two things.
+  document.getElementById('news').addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target.closest('button') : null;
+    if (!t) return;
+    if (t.hasAttribute('data-go')) send({ cmd: 'tracker-news-go', id: t.getAttribute('data-go') });
+    else if (t.hasAttribute('data-id')) send({ cmd: 'tracker-news-track', id: t.getAttribute('data-id') });
+  });
+  document.getElementById('news-modal').addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target.closest('button') : null;
+    if (!t) {
+      if (e.target === e.currentTarget) closeNews();
+      return;
+    }
+    if (t.hasAttribute('data-go')) send({ cmd: 'tracker-news-go', id: t.getAttribute('data-go') });
+    else if (t.hasAttribute('data-id')) send({ cmd: 'tracker-news-track', id: t.getAttribute('data-id') });
+  });
+  document.getElementById('news-all').addEventListener('click', function () {
+    document.getElementById('news-modal').hidden = false;
+  });
+  document.getElementById('news-modal-x').addEventListener('click', closeNews);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeNews();
+  });
 
   window.__pkrVer = function (version) {
     document.getElementById('ver').textContent = 'v' + version;
