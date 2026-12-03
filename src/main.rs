@@ -1106,9 +1106,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     var tag = el.tagName;
     return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true;
   }
+  // F8 is the dial's own key: it folds the dial away and brings it back. It used to be
+  // Shift+], which is a stretch to reach with one hand while playing.
   window.addEventListener("keydown", function (e) {
-    if (e.code !== "BracketRight" || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
     if (typing(e.target)) return;
+    if (e.code !== "F8" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
     setShown(!shown);
   }, true);
@@ -1146,6 +1148,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var onlyShiny = false, soundOn = true, shrinkOn = true;
   var idle = false, idleTimer = 0, dialBusy = false;
   var audio = null;
+
+  // The six slot notes, low to high.
+  var NOTES = [440, 523, 587, 659, 784, 880];
 
   function chirp(hz, len, delay) {
     if (!soundOn) return;
@@ -1514,15 +1519,19 @@ const TRACKER_OVERLAY_JS: &str = r##"
       });
     }
 
-    // One blip of sound for a watched one arriving, and a brighter pair for a shiny,
-    // so the dial can be listened to instead of watched.
+    // One note for a watched one arriving, and a brighter answer for a shiny, so the
+    // dial can be listened to instead of watched.
     var shinyNew = false;
     for (var fi = 0; fi < fresh.length; fi++) if (fresh[fi].shiny) shinyNew = true;
     var struck = Date.now();
     if (fresh.length && struck - lastChirp > 500) {
       lastChirp = struck;
-      if (shinyNew) { chirp(1046, 0.12, 0); chirp(1568, 0.14, 0.13); }
-      else chirp(660, 0.09, 0);
+      // Each slot keeps its own pitch, low for the first and high for the sixth, so the
+      // note alone says which one turned up.
+      var rang = watched.indexOf(fresh[0].national);
+      var hz = NOTES[rang < 0 ? 0 : rang];
+      if (shinyNew) { chirp(hz * 2, 0.12, 0); chirp(hz * 3, 0.14, 0.13); }
+      else chirp(hz, 0.11, 0);
     }
     prevShown = {};
     for (var bi = 0; bi < blips.length; bi++) prevShown[blips[bi].id] = 1;
