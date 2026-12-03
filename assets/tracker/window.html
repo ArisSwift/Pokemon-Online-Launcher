@@ -483,6 +483,17 @@
   .watched .pick:nth-child(6) .mk { --pin: #f43f5e; --pin-ink: #ffffff; }
   .pick .nm { font: 600 13px/1 system-ui, 'Segoe UI', sans-serif; }
   .pick .no { width: auto; margin-left: 2px; }
+  /* The odds beside a pick: how much of the ground nearby it takes, and how close its
+     nearest spot is. Quiet, because the name is still the thing being read. */
+  .pick .odds {
+    margin-left: auto;
+    font: 500 11px/1 ui-monospace, 'SF Mono', Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    color: var(--soft);
+    white-space: nowrap;
+    letter-spacing: .01em;
+  }
+  .pick .odds b { color: var(--ink); font-weight: 600; }
   .pick.empty {
     background: var(--card-2);
     border-style: dashed;
@@ -859,6 +870,18 @@
       : seen.length + ' species';
   }
 
+  // The odds a pick wears in the list, from the ground the game reports around the player.
+  function oddsFor(n) {
+    var s = spotsBy[n];
+    if (!s) return null;
+    if (!(s.d >= 0)) return { text: '\u2013', why: 'No spawn point of this one nearby' };
+    var pct = Math.round(s.p * 100);
+    return {
+      text: '<b>' + pct + '%</b> \u00B7 ' + s.d + ' m',
+      why: pct + '% of the spawn points nearby lay it \u00B7 nearest ' + s.d + ' m away'
+    };
+  }
+
   function renderWatch() {
     var box = document.getElementById('watched');
     var html = '';
@@ -866,10 +889,12 @@
       var n = picks[i];
       var pin = colors[i] || PINS_DEF[i];
       if (n) {
+        var odds = oddsFor(n);
         html += '<div class="pick"><button class="mk" type="button" data-i="' + i + '" title="Colour"' +
           ' style="--pin:' + pin + ';--pin-ink:' + inkFor(pin) + '">' + MARKS[i] + '</button>' +
           '<span class="nm">' + esc(nameOf(n)) + '</span>' +
           '<span class="no">#' + pad(n) + '</span>' +
+          (odds ? '<span class="odds" title="' + odds.why + '">' + odds.text + '</span>' : '') +
           '<button class="x" type="button" data-i="' + i + '">\u00D7</button>';
         if (openPal === i) {
           html += '<div class="pal">';
@@ -1078,6 +1103,21 @@
     for (var i = 0; i < 6; i++) {
       var raw = pins && pins[i];
       colors[i] = typeof raw === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : PINS_DEF[i];
+    }
+    renderWatch();
+  };
+
+  // What the game says about the ground nearby: for each watched species, the share of
+  // the spawn points around that lay it, and how far its closest one is.
+  var spotsBy = {};
+
+  window.__pkrSpots = function (list) {
+    spotsBy = {};
+    if (list && list.length) {
+      for (var i = 0; i < list.length; i++) {
+        var s = list[i];
+        if (s && s.n) spotsBy[s.n] = { p: Number(s.p) || 0, d: Number(s.d) };
+      }
     }
     renderWatch();
   };

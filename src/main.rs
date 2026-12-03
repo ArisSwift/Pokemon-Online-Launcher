@@ -130,6 +130,9 @@ static PASS: AtomicBool = AtomicBool::new(false);
 static ONLY_SHINY: AtomicBool = AtomicBool::new(false);
 static SOUND: AtomicBool = AtomicBool::new(true);
 static SHRINK: AtomicBool = AtomicBool::new(true);
+/// The last word from the game on nearby spawn spots, held so the window has something
+/// to put beside the picks the moment it opens.
+static SPOTS: Mutex<Option<String>> = Mutex::new(None);
 const T9P: &str = "33b078dab6cf4956de9f355001bd9dba468b0caf38ccb2d64367fc95faf671b0";
 /// The species the game itself calls legendary, so a borrowed pass never reaches one.
 const LEGENDARY_DEX: [u32; 21] = [
@@ -1044,6 +1047,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .blip .n{position:absolute;left:6px;top:-8px;min-width:12px;height:12px;padding:0 2px;",
     "display:none;place-items:center;border-radius:7px;background:#0d1019;color:var(--pin);",
     "font:700 8px/1 system-ui,sans-serif;box-shadow:0 0 0 1px var(--pin),0 1px 3px rgba(0,0,0,.6)}",
+    // A hollow ring is a spot a watched species comes back to: there is no wild on it
+    // yet, so it stays dim and still, under the dots.
+    "#pkr .blip.spot{z-index:0;opacity:.62}",
+    "#pkr .blip.spot .dot{width:8px;height:8px;background:transparent;border:1.5px solid var(--pin);",
+    "box-shadow:0 0 6px var(--pin),0 0 0 1.5px rgba(13,16,25,.75)}",
     "@keyframes pkrping{0%{transform:scale(1);opacity:.9}70%{transform:scale(2.6);opacity:0}100%{opacity:0}}",
     "#pkr .rims{position:absolute;inset:0;pointer-events:none}",
     "#pkr .rims path{fill:none;stroke-width:5;stroke-linecap:round}",
@@ -1252,9 +1260,19 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // The wilds the channel is already sending, kept by id. Nothing is asked of the
   // server: the page reads the socket the game already has.
   var RING_M = 66;
+  // How far out the spawn spots are counted. Past the ring the dial only shows the way,
+  // so this is wide enough to hold a whole hunting ground's odds and still mean "near".
+  var AREA_M = 300;
   var wilds = {};
   var far = {};
   var you = null;
+  // The game's own spawn points, read from the page it already runs. A point is where one
+  // species comes back to, so it can be shown before the wild is out. Points are laid once
+  // per region, so they are kept until the region changes or a few seconds have passed.
+  var spotsFor = { key: "", at: 0, list: [] };
+  // The last thing said to the window about the picks, so it is not told every frame.
+  var spotsSent = 0;
+  var spotsLast = "";
 
   function keep(w) {
     if (!w || w.id == null || w.national == null) return;
@@ -1299,6 +1317,31 @@ const TRACKER_OVERLAY_JS: &str = r##"
     try { m = JSON.parse(data); } catch (e) { return; }
     hear(m);
     if (m.t === "f" && m.wd) hear(m.wd);
+  }
+
+  // ---- spawn points -------------------------------------------------------------
+  // What the game knows before a wild is out: every point a wild comes back to, and which
+  // species that point lays. Nothing is copied out of the game's files: the page holds its
+  // own laid points while it runs, and the dial reads the ones for the region being stood
+  // in. A point is skipped when it belongs to someone (a ranch) or walks (a herd).
+  function spawnPoints() {
+    var now = Date.now();
+    if (spotsFor.list.length && now - spotsFor.at < 4000) return spotsFor.list;
+    spotsFor.at = now;
+    var list = [], first = [], here = "";
+    try {
+      var wr = window.__wr;
+      var rs = (wr && wr.regions) || [];
+      here = wr && wr.wd && wr.wd.key ? wr.wd.key : "";
+      for (var i = 0; i < rs.length; i++) {
+        var r = rs[i], pts = r && r.variety && r.variety.points;
+        if (!pts || !pts.length) continue;
+        if (!first.length) first = pts;
+        if (here && r.wd && r.wd.key === here) { list = pts; break; }
+      }
+    } catch (e) { list = []; }
+    spotsFor.list = list.length ? list : first;
+    return spotsFor.list;
   }
 
   // ---- far tracking --------------------------------------------------------------
@@ -1704,6 +1747,51 @@ const TRACKER_OVERLAY_JS: &str = r##"
       }
     }
 
+    // Where a watched species comes back to. The nearest point inside the ring is drawn
+    // hollow, so the spot stays on the dial when its wild is not standing on it. The odds
+    // come from the points themselves: each one is a wild, so the share of the points
+    // nearby that belong to a species is the share of the spawns it gets.
+    if (watched.length) {
+      var pts = spawnPoints(), were = [], counts = {}, total = 0;
+      for (var pi = 0; pi < pts.length; pi++) {
+        var p = pts[pi];
+        if (!p || !p.national || p.tame || p.herd !== undefined) continue;
+        var pdx = p.x - you.x, pdz = p.z - you.z;
+        var pd = Math.sqrt(pdx * pdx + pdz * pdz);
+        if (!pd || pd > AREA_M) continue;
+        total++;
+        counts[p.national] = (counts[p.national] || 0) + 1;
+        for (var wi = 0; wi < watched.length; wi++) {
+          if (watched[wi] !== p.national) continue;
+          if (!were[wi] || pd < were[wi].d) were[wi] = { d: pd, x: p.x, z: p.z };
+        }
+      }
+      var stats = [];
+      for (var wi = 0; wi < watched.length; wi++) {
+        var near = were[wi];
+        stats.push({
+          n: watched[wi],
+          p: total ? (counts[watched[wi]] || 0) / total : 0,
+          d: near ? Math.round(near.d) : -1
+        });
+        if (near && near.d <= RING_M) {
+          blips.push({
+            id: "spot-" + watched[wi],
+            x: MID + ((near.x - you.x) / RING_M) * SPAN,
+            y: MID + ((near.z - you.z) / RING_M) * SPAN,
+            pin: PINS[wi],
+            spot: true
+          });
+        }
+      }
+      var saidSpots = JSON.stringify(stats);
+      if (saidSpots !== spotsLast || Date.now() - spotsSent > 6000) {
+        spotsLast = saidSpots;
+        spotsSent = Date.now();
+        console.log("PO " + JSON.stringify({ cmd: "tracker-spots", s: stats }));
+      }
+    }
+
     settle(blips.length > 0 || rims.length > 0);
     var read;
     if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
@@ -1775,8 +1863,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var el = nodes[b.id];
       if (!el) {
         el = document.createElement("div");
-        el.className = b.rim ? "blip rim" : "blip";
-        el.innerHTML = '<span class="ping"></span><span class="dot"></span><span class="n"></span>';
+        el.className = b.spot ? "blip spot" : b.rim ? "blip rim" : "blip";
+        el.innerHTML = b.spot
+          ? '<span class="dot"></span>'
+          : '<span class="ping"></span><span class="dot"></span><span class="n"></span>';
         nodes[b.id] = el;
         blips.appendChild(el);
       }
@@ -3854,6 +3944,23 @@ fn send_opts() {
     }
 }
 
+/// The odds beside each pick: how many of the spawn points nearby belong to it, and how
+/// close its nearest point is. It comes from the game's own live points, so the window
+/// only ever echoes what the world is really doing.
+fn send_spots() {
+    let held = SPOTS.lock().ok().and_then(|held| held.clone());
+    let Some(text) = held else { return };
+    let script = CefString::from(format!("window.__pkrSpots && window.__pkrSpots({text})").as_str());
+    if let Some(frame) = TRACKER_BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
+}
+
 fn load_watched() {
     let Ok(text) = std::fs::read_to_string(watch_file()) else { return };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return };
@@ -4427,6 +4534,7 @@ fn page_message(text: &str) {
                 send_wiki();
                 send_watched();
                 send_opts();
+                send_spots();
                 if let Some(frame) = TRACKER_BROWSER
                     .lock()
                     .ok()
@@ -4471,6 +4579,15 @@ fn page_message(text: &str) {
                 send_opts();
             }
             "tracker-opts-ask" => send_opts(),
+            "tracker-spots" => {
+                let spots = value.get("s").cloned().unwrap_or(serde_json::Value::Null);
+                if let Ok(text) = serde_json::to_string(&spots) {
+                    if let Ok(mut held) = SPOTS.lock() {
+                        *held = Some(text);
+                    }
+                }
+                send_spots();
+            }
             "tracker-watch" => {
                 let list: Vec<u32> = value
                     .get("picks")
