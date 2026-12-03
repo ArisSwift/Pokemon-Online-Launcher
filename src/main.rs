@@ -1299,6 +1299,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
       wilds = {};
       var list = m.list || [];
       for (var i = 0; i < list.length; i++) keep(list[i]);
+      // The list of what you track belongs to the channel, not to the socket. A new
+      // channel starts with none, and the game only sends its own when you change it,
+      // so ours is said again here or nothing is traced until you pick again.
+      tellTrack(true);
       queue();
     } else if (m.t === "wd") {
       var add = m.add || [];
@@ -1358,6 +1362,22 @@ const TRACKER_OVERLAY_JS: &str = r##"
     return spotsFor.list;
   }
 
+  // The nearest point a species comes back to past `beyond`. The channel only names the
+  // nearest free one, so when more are out than stand on the dial, a point is the only
+  // bearing there is for the rest.
+  function nearestSpot(national, beyond) {
+    var pts = spawnPoints(), best = null;
+    for (var i = 0; i < pts.length; i++) {
+      var p = pts[i];
+      if (!p || p.national !== national || p.tame || p.herd !== undefined) continue;
+      var px = p.x - you.x, pz = p.z - you.z;
+      var pd = Math.sqrt(px * px + pz * pz);
+      if (pd <= beyond || (best && pd >= best.d)) continue;
+      best = { x: p.x, z: p.z, d: pd };
+    }
+    return best;
+  }
+
   // ---- far tracking --------------------------------------------------------------
   // The channel will tell us where a species is out anywhere in the region, not just
   // in view, but only for what the Pokédex asks it to track. That list is one per
@@ -1368,11 +1388,14 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var gameTrack = [];
   var mine = [];
   var sentTrack = "";
+  // The socket `sentTrack` went out on. A channel keeps its own list, so the same
+  // species said on a new socket is a new send, not a repeat.
+  var sentOn = null;
   var ours = false;
   // A list asked for before the game's socket exists, to go out on its first message.
   var pending = false;
 
-  function tellTrack() {
+  function tellTrack(force) {
     // No socket yet: the list is kept and goes out on the first message the game sends,
     // so tracking starts when the world does instead of waiting for the window.
     if (!sock) { pending = true; return; }
@@ -1381,8 +1404,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     for (i = 0; i < mine.length && list.length < 8; i++) if (list.indexOf(mine[i]) < 0) list.push(mine[i]);
     for (i = 0; i < gameTrack.length && list.length < 8; i++) if (list.indexOf(gameTrack[i]) < 0) list.push(gameTrack[i]);
     var said = list.join(",");
-    if (said === sentTrack) return;
+    if (!force && said === sentTrack && sock === sentOn) return;
     sentTrack = said;
+    sentOn = sock;
     ours = true;
     try {
       sock.send(JSON.stringify({ t: "wild", op: "track", species: list }));
@@ -1394,8 +1418,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     // Put away before there is a socket: the held list must not go out afterwards.
     if (!sock) { pending = false; return; }
     var said = gameTrack.slice(0, 8).join(",");
-    if (said === sentTrack) return;
+    if (said === sentTrack && sock === sentOn) return;
     sentTrack = said;
+    sentOn = sock;
     ours = true;
     try { sock.send(JSON.stringify({ t: "wild", op: "track", species: gameTrack.slice(0, 8) })); } catch (e) {} finally { ours = false; }
   }
@@ -1434,6 +1459,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var wrapped = fn;
       if (typeof fn === "function") {
         wrapped = function (ev) {
+          // The socket this word came from is the channel we are on, whatever spoke last.
+          sock = this;
           try { read(ev.data); } catch (e) {}
           var out = fn.call(this, ev);
           // The first word back from the server means the game is on and known, so a
@@ -1451,6 +1478,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     sock = this;
     if (type !== "message" || typeof fn !== "function" || fn.__pkr) return listen.call(this, type, fn, opts);
     var wrapped = function (ev) {
+      sock = this;
       try { read(ev.data); } catch (e) {}
       var out = fn.call(this, ev);
       if (pending) tellTrack();
@@ -1484,6 +1512,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
           if (!ours) {
             gameTrack = t.species.slice(0, 8);
             sentTrack = gameTrack.join(",");
+            sentOn = this;
             tellTrack();
           }
         }
@@ -1631,7 +1660,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       window.__pkrDraw({ meta: "waiting for wilds", read: "<b>--</b> &middot; no wilds in range", blips: [] });
       return;
     }
-    var blips = [], rims = [], seenHere = {}, shinyHere = {}, hits = 0, nearest = null, out = null;
+    var blips = [], rims = [], seenHere = {}, seenAll = {}, shinyHere = {}, hits = 0, nearest = null, out = null;
     // Each watched species' share of the spawn ground around the player, for the dial's
     // read line and the window's odds.
     var spotPct = {};
@@ -1644,6 +1673,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var w = wilds[id];
       var slot = watched.indexOf(w.national);
       if (slot < 0) continue;
+      // Counted before the shiny switch: the channel's trace counts them all, and the
+      // two numbers are compared to tell how many are out past the ring.
+      seenAll[w.national] = (seenAll[w.national] || 0) + 1;
       if (onlyShiny && !w.shiny) continue;
       var dx = w.x - you.x, dz = w.z - you.z;
       var d = Math.sqrt(dx * dx + dz * dz);
@@ -1702,6 +1734,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     // lets go only when the species has none out, when it has been stale a while, or
     // when the player walks close enough for it to be a blip.
     var now = Date.now();
+    // A point is a guess at where the rest of a species stands, so it is rebuilt each
+    // frame: an exact trace always wins, and one that stops being needed goes away.
+    // The last bearing is kept so a guess between two even points does not twitch.
+    var wasGuess = {};
+    for (var gk in hold) if (hold[gk].guess) { wasGuess[gk] = hold[gk]; delete hold[gk]; }
     for (var k in hold) {
       if (!far[k] || !far[k].count || now - hold[k].at > 30000) delete hold[k];
     }
@@ -1716,6 +1753,19 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var fd = Math.sqrt(fx * fx + fz * fz);
       if (fd <= RING_M || !fd) continue;
       hold[f.n] = { x: f.x, z: f.z, at: now, turn: seen ? seen.turn : undefined };
+    }
+    // The trace names the nearest free one and how many are out. When more are out than
+    // you can see, the rest are past the ring, and the point they come back to is the
+    // only bearing there is: aim the arc at the nearest one of that species.
+    for (var gi = 0; gi < watched.length; gi++) {
+      var gn = watched[gi];
+      if (hold[gn]) continue;
+      var gf = far[gn];
+      if (!gf || !gf.count || gf.count <= (seenAll[gn] || 0)) continue;
+      var gp = nearestSpot(gn, RING_M);
+      if (!gp) continue;
+      var gwas = wasGuess[gn];
+      hold[gn] = { x: gp.x, z: gp.z, at: now, turn: gwas ? gwas.turn : undefined, guess: true };
     }
     for (var k in hold) {
       var h = hold[k];
@@ -2738,6 +2788,7 @@ fn run_main(main_args: &MainArgs, cmd_line: &CommandLine) {
     load_wiki();
     load_watched();
     load_pass();
+    load_opts();
     if WIKI_NAMES.lock().map(|held| held.is_none()).unwrap_or(false) {
         pull_wiki();
     }
@@ -3916,6 +3967,43 @@ fn watch_file() -> std::path::PathBuf {
 fn pass_file() -> std::path::PathBuf {
     std::path::PathBuf::from(cache_dir()).join("pkr.pass")
 }
+/// Where the three switches are kept between runs.
+fn opts_file() -> std::path::PathBuf {
+    std::path::PathBuf::from(cache_dir()).join("radar.json")
+}
+
+/// The three switches from what is on disk, or the drawn defaults: shinies off, sound and
+/// shrink on. A missing file and a half written one read the same way.
+fn opts_from(text: &str) -> (bool, bool, bool) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return (false, true, true);
+    };
+    let flag = |key: &str, drawn: bool| {
+        value
+            .get(key)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(drawn)
+    };
+    (flag("shiny", false), flag("sound", true), flag("shrink", true))
+}
+
+fn load_opts() {
+    let text = std::fs::read_to_string(opts_file()).unwrap_or_default();
+    let (shiny, sound, shrink) = opts_from(&text);
+    ONLY_SHINY.store(shiny, Ordering::Relaxed);
+    SOUND.store(sound, Ordering::Relaxed);
+    SHRINK.store(shrink, Ordering::Relaxed);
+}
+
+fn save_opts() {
+    let text = format!(
+        "{{\"shiny\":{},\"sound\":{},\"shrink\":{}}}",
+        ONLY_SHINY.load(Ordering::Relaxed),
+        SOUND.load(Ordering::Relaxed),
+        SHRINK.load(Ordering::Relaxed)
+    );
+    let _ = std::fs::write(opts_file(), text);
+}
 
 /// Cut the wiki's data file down to the national number to name map. Forms are dropped:
 /// a Mega is not something the radar can meet in the grass.
@@ -4716,16 +4804,19 @@ fn page_message(text: &str) {
             "tracker-shiny" => {
                 let on = value.get("on").and_then(serde_json::Value::as_bool).unwrap_or(false);
                 ONLY_SHINY.store(on, Ordering::Relaxed);
+                save_opts();
                 send_opts();
             }
             "tracker-sound" => {
                 let on = value.get("on").and_then(serde_json::Value::as_bool).unwrap_or(false);
                 SOUND.store(on, Ordering::Relaxed);
+                save_opts();
                 send_opts();
             }
             "tracker-shrink" => {
                 let on = value.get("on").and_then(serde_json::Value::as_bool).unwrap_or(false);
                 SHRINK.store(on, Ordering::Relaxed);
+                save_opts();
                 send_opts();
             }
             "tracker-opts-ask" => send_opts(),
@@ -4899,6 +4990,10 @@ wrap_load_handler! {
                 frame.execute_java_script(Some(&dbg), Some(&script_url), 0);
             }
             send_watched();
+            // A fresh page has heard nothing: its three switches and whether it may read
+            // the spawn ground are told here, or a copy that only has the pass sits locked
+            // until the window is opened.
+            send_opts();
 
             // Testing hook: turn the radar on and open its window at load, instead of
             // reaching for Shift+] and then the menu key.
@@ -5045,6 +5140,21 @@ mod tests {
         assert!(!pass_ok(&format!("{right}0")));
         assert!(!pass_ok("64a216"));
         assert!(!pass_ok(""));
+    }
+
+    #[test]
+    fn the_three_switches_come_back_as_they_were_left() {
+        assert_eq!(opts_from(""), (false, true, true), "a fresh copy is as drawn");
+        assert_eq!(
+            opts_from(r#"{"shiny":true,"sound":false,"shrink":false}"#),
+            (true, false, false)
+        );
+        assert_eq!(
+            opts_from(r#"{"shrink":false}"#),
+            (false, true, false),
+            "only the switch that was set moves"
+        );
+        assert_eq!(opts_from("not json at all"), (false, true, true));
     }
 
     #[test]
