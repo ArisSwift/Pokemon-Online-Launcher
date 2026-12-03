@@ -856,10 +856,15 @@ const FILES_HELP_JS: &str = r##"
 /// Poké Ball on the corner of that portrait opens the species' page. A plain link is all
 /// it takes, because the game window already sends any wiki address to the wiki window.
 ///
-/// Three places. The focused card in the party window, the Pokédex page, and a stall's
-/// counter. The party bar is not one of them: it sits under the world while you walk,
-/// where a look-up is a thing to open, not a thing to tap by accident, and its slots are
-/// small enough that the ball would eat a fifth of the portrait.
+/// Four places. The focused card in the party window, the Pokédex page, a stall's counter,
+/// and every filled slot in the PC. The party bar is not one of them: it sits under the
+/// world while you walk, where a look-up is a thing to open, not a thing to tap by
+/// accident, and its slots are small enough that the ball would eat a fifth of the portrait.
+///
+/// The PC's box and its party column are one markup (`.pc .slot`), so a filled slot of
+/// either is found the same way. A slot's four corners already carry the level, the shiny
+/// star, the Strong or Titan mark and the held-item mark, so the ball sits just above the
+/// level on the right, the one corner nothing else claims.
 ///
 /// The Pokédex only gets it on a species you have met: an unseen one is drawn as
 /// `section.dexpage` with no portrait number, while a seen one is `article.dexpage.dx`,
@@ -891,16 +896,25 @@ const WIKI_LINKS_JS: &str = r##"
        the tile's corner instead of being measured against whatever the picture turns out to
        be: an item's icon arrives after the row does and would drag the ball with it. */
     "a.pkwiki.corner{left:auto;right:-3px;top:-3px;}",
+    /* A PC slot keeps its level badge on the bottom right, its shiny star top left, its
+       Strong or Titan mark top right and its held items bottom left, so the ball goes in
+       the one corner nothing else takes: right, just above the level. */
+    "a.pkwiki.tile{left:auto;right:2px;top:auto;bottom:14px;}",
     "a.pkwiki:hover,a.pkwiki:focus-visible{opacity:1;transform:scale(1.15);outline:none;}",
   ].join("");
   document.head.appendChild(css);
 
-  /* The ball for `host`, made once and reused: a redraw of the row must not leave two. */
-  function link(host, corner) {
+  /* The ball for `host`, made once and reused: a redraw of the row must not leave two.
+     `kind` is the corner rule ("corner" for a stall's tile, "tile" for a PC slot), or
+     nothing for the party card's and the dex hero's, which are placed by measurement. */
+  function link(host, kind) {
     var a = host.querySelector(":scope > a.pkwiki");
     if (!a) {
       a = document.createElement("a");
-      a.className = corner ? "pkwiki corner" : "pkwiki";
+      a.className = "pkwiki" + (kind ? " " + kind : "");
+      /* A PC slot is dragged by the pointer, so the ball must not start the browser's
+         own image drag when it is grabbed. */
+      a.draggable = false;
       a.setAttribute("aria-label", "Open this in the wiki");
       a.title = "Wiki";
       ["pointerdown", "mousedown", "click"].forEach(function (ev) {
@@ -916,15 +930,26 @@ const WIKI_LINKS_JS: &str = r##"
     /* The picture's corner is measured against its offset parent, so make sure that is the
        element the ball is appended to. */
     if (getComputedStyle(host).position === "static") host.style.position = "relative";
-    var a = link(host, false);
+    var a = link(host, "");
     a.href = href;
-    a.style.left = (pic.offsetLeft + pic.offsetWidth - SIZE) + "px";
-    a.style.top = (pic.offsetTop + 1) + "px";
+    var left = (pic.offsetLeft + pic.offsetWidth - SIZE) + "px";
+    var top = (pic.offsetTop + 1) + "px";
+    /* A PC box redraws often and holds thirty slots: a ball already where it belongs is
+       left alone rather than written again, which would dirty the layout for the next one. */
+    if (a.style.left === left && a.style.top === top) return;
+    a.style.left = left;
+    a.style.top = top;
   }
 
   function corner(host, href) {
     if (!href) return;
-    link(host, true).href = href;
+    link(host, "corner").href = href;
+  }
+
+  /* A slot is placed by its own corner rule, so there is nothing to measure. */
+  function putTile(host, href) {
+    if (!href) return;
+    link(host, "tile").href = href;
   }
 
   function sweep() {
@@ -947,8 +972,16 @@ const WIKI_LINKS_JS: &str = r##"
        so it goes without. An egg has no number either. */
     var lots = document.querySelectorAll('.window[data-win="stall"] ul.wares > li.ware');
     for (var j = 0; j < lots.length; j++) {
-      var tile = lots[j].querySelector("i.w-ico"), mon = tile && tile.querySelector("canvas[data-dex]");
-      if (mon) corner(tile, POKE + Number(mon.dataset.dex));
+      var ico = lots[j].querySelector("i.w-ico"), mon = ico && ico.querySelector("canvas[data-dex]");
+      if (mon) corner(ico, POKE + Number(mon.dataset.dex));
+    }
+    /* The PC, both the box and its party column: one markup for the two. A filled slot
+       keeps the number on its sprite and an empty one, or an egg, carries a zero, so the
+       number is the guard rather than a separate check. */
+    var slots = document.querySelectorAll(".window .pc .slot.full > canvas[data-icon]");
+    for (var q = 0; q < slots.length; q++) {
+      var dex = Number(slots[q].dataset.icon);
+      if (dex) putTile(slots[q].parentElement, POKE + dex);
     }
   }
 
@@ -5947,6 +5980,23 @@ mod tests {
         assert!(WIKI_LINKS_JS.contains(".window[data-win=\"stall\"]"));
         assert!(WIKI_LINKS_JS.contains("ul.wares > li.ware"));
         assert!(WIKI_LINKS_JS.contains("i.w-ico"));
+    }
+
+    #[test]
+    fn the_wiki_ball_reaches_the_pcs_slots() {
+        // The PC's box and its party column are one markup: a filled slot keeps its
+        // number on the sprite, so one selector finds both and the number guards the
+        // empties and the eggs, which carry a zero instead.
+        assert!(WIKI_LINKS_JS.contains(".window .pc .slot.full > canvas[data-icon]"));
+        assert!(WIKI_LINKS_JS.contains("a.pkwiki.tile"));
+    }
+
+    #[test]
+    fn the_pc_ball_keeps_clear_of_the_slots_corners() {
+        // A slot's four corners already carry the level, the shiny star, the Strong or
+        // Titan mark, the held items and the barren mark. The ball takes the right just
+        // above the level, the one place nothing else claims.
+        assert!(WIKI_LINKS_JS.contains("a.pkwiki.tile{left:auto;right:2px;top:auto;bottom:14px;}"));
     }
 
     #[test]
