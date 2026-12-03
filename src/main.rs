@@ -991,7 +991,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .chips:empty{display:none}",
     "#pkr .coin{width:22px;height:22px;display:grid;place-items:center;border-radius:50%;",
     "border:1px solid rgba(0,0,0,.28);background:var(--pin,#facc15);color:var(--pin-ink,#451a03);",
-    "font-size:10px;font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.38),0 1px 3px rgba(0,0,0,.45)}",
+    "font-size:10px;font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.38),0 1px 3px rgba(0,0,0,.45);",
+    "cursor:pointer;transition:box-shadow .15s ease,transform .15s ease}",
+    "#pkr .coin:hover{filter:brightness(1.12)}",
+    "#pkr .coin.on{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.5),0 0 0 2px #f5f7ff,",
+    "0 0 11px rgba(220,228,255,.5);transform:translateY(-1px)}",
     "#pkr .bar{display:flex;align-items:center;justify-content:space-between;padding:0 2px;margin-top:7px}",
     "#pkr .leds{display:flex;gap:5px}",
     "#pkr .leds i{width:6px;height:6px;border-radius:50%;opacity:.32;background:#fbbf24}",
@@ -1085,17 +1089,20 @@ const TRACKER_OVERLAY_JS: &str = r##"
   try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
   place(saved ? saved.x : window.innerWidth - 250, saved ? saved.y : window.innerHeight - 400);
 
-  // Off until asked for. Shift+] is the switch, read here in the page rather than as a
+  // Off until asked for. F8 is the switch, read here in the page rather than as a
   // window accelerator, so it stays quiet while the player is typing in chat.
   var shown = false;
   function setShown(on) {
     shown = !!on;
     pod.style.display = shown ? "block" : "none";
-    if (shown) { paint(); tellTrack(); askReach(); }
+    if (shown) { lastTick = Date.now(); paint(); tellTrack(); askReach(); }
     else {
       setIdle(false);
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
       releaseTrack();
+      // Put the dial away and the next look rings whatever is waiting, instead of
+      // staying quiet because the same one was already there last time.
+      prevShown = {};
     }
   }
   window.__pkrSet = setShown;
@@ -1106,9 +1113,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     var tag = el.tagName;
     return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true;
   }
+  // F8 is the dial's own key: it folds the dial away and brings it back. It used to be
+  // Shift+], which is a stretch to reach with one hand while playing.
   window.addEventListener("keydown", function (e) {
-    if (e.code !== "BracketRight" || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
     if (typing(e.target)) return;
+    if (e.code !== "F8" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
     setShown(!shown);
   }, true);
@@ -1147,25 +1156,47 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var idle = false, idleTimer = 0, dialBusy = false;
   var audio = null;
 
-  function chirp(hz, len, delay) {
-    if (!soundOn) return;
+  // The six slot notes, low to high.
+  var NOTES = [440, 523, 587, 659, 784, 880];
+
+  // A page is not allowed to make noise until the person has touched it, so the sound
+  // is woken on the first click or key and the note waits for it rather than firing into
+  // a clock that is still stopped.
+  function wake() {
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
+      if (!Ctx) return null;
       if (!audio) audio = new Ctx();
       if (audio.state === "suspended") audio.resume();
-      var at = audio.currentTime + (delay || 0);
-      var o = audio.createOscillator(), g = audio.createGain();
-      o.type = "sine";
-      o.frequency.value = hz;
-      g.gain.setValueAtTime(0.0001, at);
-      g.gain.exponentialRampToValueAtTime(0.12, at + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + len);
-      o.connect(g);
-      g.connect(audio.destination);
-      o.start(at);
-      o.stop(at + len + 0.03);
-    } catch (e) {}
+      return audio;
+    } catch (e) {
+      return null;
+    }
+  }
+  document.addEventListener("pointerdown", wake, true);
+  document.addEventListener("keydown", wake, true);
+
+  function chirp(hz, len, delay, level) {
+    if (!soundOn) return;
+    var ctx = wake();
+    if (!ctx) return;
+    var play = function () {
+      try {
+        var at = ctx.currentTime + (delay || 0);
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "triangle";
+        o.frequency.value = hz;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(level || 0.3, at + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(at);
+        o.stop(at + len + 0.03);
+      } catch (e) {}
+    };
+    if (ctx.state === "running") play();
+    else if (ctx.resume) ctx.resume().then(play, function () {});
   }
 
   function setIdle(on) {
@@ -1285,7 +1316,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var pending = false;
 
   function tellTrack() {
-    if (!sock) return;
+    // No socket yet: the list is kept and goes out on the first message the game sends,
+    // so tracking starts when the world does instead of waiting for the window.
+    if (!sock) { pending = true; return; }
     pending = false;
     var list = [], i;
     for (i = 0; i < mine.length && list.length < 8; i++) if (list.indexOf(mine[i]) < 0) list.push(mine[i]);
@@ -1294,11 +1327,15 @@ const TRACKER_OVERLAY_JS: &str = r##"
     if (said === sentTrack) return;
     sentTrack = said;
     ours = true;
-    try { sock.send(JSON.stringify({ t: "wild", op: "track", species: list })); } catch (e) {} finally { ours = false; }
+    try {
+      sock.send(JSON.stringify({ t: "wild", op: "track", species: list }));
+      if (window.__pkrDbg) console.log("PO " + JSON.stringify({ trk: list }));
+    } catch (e) {} finally { ours = false; }
   }
 
   function releaseTrack() {
-    if (!sock) return;
+    // Put away before there is a socket: the held list must not go out afterwards.
+    if (!sock) { pending = false; return; }
     var said = gameTrack.slice(0, 8).join(",");
     if (said === sentTrack) return;
     sentTrack = said;
@@ -1339,7 +1376,14 @@ const TRACKER_OVERLAY_JS: &str = r##"
       sock = this;
       var wrapped = fn;
       if (typeof fn === "function") {
-        wrapped = function (ev) { try { read(ev.data); } catch (e) {} return fn.call(this, ev); };
+        wrapped = function (ev) {
+          try { read(ev.data); } catch (e) {}
+          var out = fn.call(this, ev);
+          // The first word back from the server means the game is on and known, so a
+          // list held since before the socket is safe to send now.
+          if (pending) tellTrack();
+          return out;
+        };
         wrapped.__pkr = fn;
       }
       slot.set.call(this, wrapped);
@@ -1349,7 +1393,12 @@ const TRACKER_OVERLAY_JS: &str = r##"
   WebSocket.prototype.addEventListener = function (type, fn, opts) {
     sock = this;
     if (type !== "message" || typeof fn !== "function" || fn.__pkr) return listen.call(this, type, fn, opts);
-    var wrapped = function (ev) { try { read(ev.data); } catch (e) {} return fn.call(this, ev); };
+    var wrapped = function (ev) {
+      try { read(ev.data); } catch (e) {}
+      var out = fn.call(this, ev);
+      if (pending) tellTrack();
+      return out;
+    };
     wrapped.__pkr = fn;
     return listen.call(this, type, wrapped, opts);
   };
@@ -1383,9 +1432,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
         }
       } catch (e) {}
     }
-    // The channel can only be told once its socket is here, and the launcher answers
-    // before the game has one. A list asked for too early goes out here instead.
-    if (pending) tellTrack();
+    // A list held before the socket existed goes out on the first word back from the
+    // server, not here: sending it ahead of the game's hello is what the channel drops.
     return nativeSend.call(this, data);
   };
 
@@ -1453,9 +1501,44 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // the last one sounded.
   var prevShown = {};
   var lastChirp = 0;
+  // When the nearness tick last sounded, and how close the nearest tracked one was.
+  var lastTick = 0;
+  // Which coin on the dial is the one heard. -1 is none: the dial stays quiet and only
+  // an arrival rings. The species number is what is remembered, not the slot, so a pick
+  // moved to another slot keeps the ear on it.
+  var listen = -1;
+  var listenFor = 0;
+  try { listenFor = Number(localStorage.getItem("pkr-listen") || 0) || 0; } catch (e) {}
+
+  function drawChips() {
+    var chips = document.getElementById("pkr-chips");
+    var coins = "";
+    for (var i = 0; i < watched.length; i++) {
+      coins += '<i class="coin' + (i === listen ? " on" : "") + '" data-slot="' + i +
+        '" style="--pin:' + PINS[i] + '" title="Listen for this one">' + MARKS[i % 3] + "</i>";
+    }
+    chips.innerHTML = coins;
+  }
+
+  // A tap on a coin is the listen switch: that slot's note is the only one that ticks,
+  // and a second tap on the same coin closes the ear again.
+  document.getElementById("pkr-chips").addEventListener("click", function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest(".coin") : null;
+    if (!el) return;
+    var pick = Number(el.getAttribute("data-slot"));
+    if (!(pick >= 0)) return;
+    listen = listen === pick ? -1 : pick;
+    listenFor = listen >= 0 ? watched[listen] : 0;
+    try { localStorage.setItem("pkr-listen", String(listenFor)); } catch (e) {}
+    lastTick = Date.now();
+    drawChips();
+  });
 
   window.__pkrWatch = function (list, colors) {
     watched = (list || []).slice(0, 6);
+    // The remembered ear follows the species into whatever slot it now sits in, and
+    // stays off when that species is not being watched.
+    listen = listenFor ? watched.indexOf(listenFor) : -1;
     // One colour per slot, chosen in the window. Anything that is not a plain hex falls
     // back to that slot's own colour.
     for (var ci = 0; ci < 6; ci++) {
@@ -1463,12 +1546,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       PINS[ci] = typeof raw === "string" && /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : PINS_DEFAULT[ci];
     }
     hold = {};
-    var chips = document.getElementById("pkr-chips");
-    var coins = "";
-    for (var i = 0; i < watched.length; i++) {
-      coins += '<i class="coin" style="--pin:' + PINS[i] + '">' + MARKS[i % 3] + "</i>";
-    }
-    chips.innerHTML = coins;
+    drawChips();
     mine = [];
     tellTrack();
     askReach();
@@ -1479,6 +1557,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     if (!shown) return;
     if (!watched.length) {
       settle(false);
+      prevShown = {};
       window.__pkrDraw({
         meta: "nothing picked",
         read: "<b>--</b> &middot; pick species in the window",
@@ -1492,6 +1571,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
       return;
     }
     var blips = [], rims = [], fresh = [], hits = 0, nearest = null, out = null;
+    // How close each slot's own species is, so a tapped coin can tick on its distance.
+    var slotNear = [], slotOut = [];
     // The dial's up is north, the player's facing is radians about +x, so 90 turns
     // the arrow's apex from up to the way they are looking.
     var face = you.f === null || you.f === undefined ? null : 90 + (you.f * 180) / Math.PI;
@@ -1506,6 +1587,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       if (!prevShown[w.id]) fresh.push(w);
       hits++;
       if (nearest === null || d < nearest) nearest = d;
+      if (slotNear[slot] === undefined || d < slotNear[slot]) slotNear[slot] = d;
       blips.push({
         id: w.id,
         x: MID + (dx / RING_M) * SPAN,
@@ -1514,15 +1596,21 @@ const TRACKER_OVERLAY_JS: &str = r##"
       });
     }
 
-    // One blip of sound for a watched one arriving, and a brighter pair for a shiny,
-    // so the dial can be listened to instead of watched.
+    // One note for a watched one arriving, and a brighter answer for a shiny, so the
+    // dial can be listened to instead of watched.
     var shinyNew = false;
     for (var fi = 0; fi < fresh.length; fi++) if (fresh[fi].shiny) shinyNew = true;
     var struck = Date.now();
     if (fresh.length && struck - lastChirp > 500) {
       lastChirp = struck;
-      if (shinyNew) { chirp(1046, 0.12, 0); chirp(1568, 0.14, 0.13); }
-      else chirp(660, 0.09, 0);
+      // Each slot keeps its own pitch, low for the first and high for the sixth, so the
+      // note alone says which one turned up.
+      var rang = watched.indexOf(fresh[0].national);
+      var hz = NOTES[rang < 0 ? 0 : rang];
+      if (shinyNew) { chirp(hz * 2, 0.2, 0); chirp(hz * 3, 0.22, 0.15); }
+      else chirp(hz, 0.16, 0);
+      // The nearness tick waits its turn instead of doubling up on the arrival note.
+      lastTick = struck;
     }
     prevShown = {};
     for (var bi = 0; bi < blips.length; bi++) prevShown[blips[bi].id] = 1;
@@ -1571,6 +1659,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       if (h.turn !== undefined && Math.abs(((turn - h.turn + 540) % 360) - 180) < 15) turn = h.turn;
       h.turn = turn;
       if (out === null || hd < out) out = hd;
+      if (slotOut[slot] === undefined || hd < slotOut[slot]) slotOut[slot] = hd;
       // The game's own dial marks one past its ring with an arc of rough bearing on the
       // rim, not an arrow: the bearing is only known to within the arc, and it sits just
       // inside the casing so it never crowds the blips.
@@ -1583,6 +1672,23 @@ const TRACKER_OVERLAY_JS: &str = r##"
           " A " + RIM + " " + RIM + " 0 0 1 " + (MID + RIM * Math.cos(a + half)).toFixed(2) + " " +
           (MID + RIM * Math.sin(a + half)).toFixed(2)
       });
+    }
+    // The coin tapped on the dial is the one that ticks: its own note, quicker as it
+    // closes in, and silent while it is not around. With no coin tapped the dial only
+    // speaks for an arrival, so he chooses what he listens to and nothing else.
+    if (shown && listen >= 0) {
+      var tickD = slotNear[listen] !== undefined ? slotNear[listen] : slotOut[listen];
+      if (tickD !== undefined) {
+        // The game's own heat curve: slow at the edge, quick when it is on top of you.
+        var heat = 1 - Math.log(1 + tickD / 8) / Math.log(1 + 300 / 8);
+        heat = Math.max(0, Math.min(1, heat));
+        var gap = 3200 - 2800 * heat;
+        var ticked = Date.now();
+        if (ticked - lastTick > gap) {
+          lastTick = ticked;
+          chirp(NOTES[listen], 0.07, 0, 0.09 + 0.17 * heat);
+        }
+      }
     }
     // A herd stands in one spot, so five dots land in the same pixel and read as one.
     // Nothing is moved: a dot has to sit where the Pokemon really is. The ones that
