@@ -1091,7 +1091,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
   function setShown(on) {
     shown = !!on;
     pod.style.display = shown ? "block" : "none";
-    if (shown) { paint(); tellTrack(); askReach(); }
+    if (shown) { lastTick = Date.now(); paint(); tellTrack(); askReach(); }
     else {
       setIdle(false);
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
@@ -1172,7 +1172,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
   document.addEventListener("pointerdown", wake, true);
   document.addEventListener("keydown", wake, true);
 
-  function chirp(hz, len, delay) {
+  function chirp(hz, len, delay, level) {
     if (!soundOn) return;
     var ctx = wake();
     if (!ctx) return;
@@ -1183,7 +1183,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
         o.type = "triangle";
         o.frequency.value = hz;
         g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(0.3, at + 0.012);
+        g.gain.exponentialRampToValueAtTime(level || 0.3, at + 0.012);
         g.gain.exponentialRampToValueAtTime(0.0001, at + len);
         o.connect(g);
         g.connect(ctx.destination);
@@ -1312,7 +1312,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var pending = false;
 
   function tellTrack() {
-    if (!sock) return;
+    // No socket yet: the list is kept and goes out on the first message the game sends,
+    // so tracking starts when the world does instead of waiting for the window.
+    if (!sock) { pending = true; return; }
     pending = false;
     var list = [], i;
     for (i = 0; i < mine.length && list.length < 8; i++) if (list.indexOf(mine[i]) < 0) list.push(mine[i]);
@@ -1321,11 +1323,15 @@ const TRACKER_OVERLAY_JS: &str = r##"
     if (said === sentTrack) return;
     sentTrack = said;
     ours = true;
-    try { sock.send(JSON.stringify({ t: "wild", op: "track", species: list })); } catch (e) {} finally { ours = false; }
+    try {
+      sock.send(JSON.stringify({ t: "wild", op: "track", species: list }));
+      if (window.__pkrDbg) console.log("PO " + JSON.stringify({ trk: list }));
+    } catch (e) {} finally { ours = false; }
   }
 
   function releaseTrack() {
-    if (!sock) return;
+    // Put away before there is a socket: the held list must not go out afterwards.
+    if (!sock) { pending = false; return; }
     var said = gameTrack.slice(0, 8).join(",");
     if (said === sentTrack) return;
     sentTrack = said;
@@ -1366,7 +1372,14 @@ const TRACKER_OVERLAY_JS: &str = r##"
       sock = this;
       var wrapped = fn;
       if (typeof fn === "function") {
-        wrapped = function (ev) { try { read(ev.data); } catch (e) {} return fn.call(this, ev); };
+        wrapped = function (ev) {
+          try { read(ev.data); } catch (e) {}
+          var out = fn.call(this, ev);
+          // The first word back from the server means the game is on and known, so a
+          // list held since before the socket is safe to send now.
+          if (pending) tellTrack();
+          return out;
+        };
         wrapped.__pkr = fn;
       }
       slot.set.call(this, wrapped);
@@ -1376,7 +1389,12 @@ const TRACKER_OVERLAY_JS: &str = r##"
   WebSocket.prototype.addEventListener = function (type, fn, opts) {
     sock = this;
     if (type !== "message" || typeof fn !== "function" || fn.__pkr) return listen.call(this, type, fn, opts);
-    var wrapped = function (ev) { try { read(ev.data); } catch (e) {} return fn.call(this, ev); };
+    var wrapped = function (ev) {
+      try { read(ev.data); } catch (e) {}
+      var out = fn.call(this, ev);
+      if (pending) tellTrack();
+      return out;
+    };
     wrapped.__pkr = fn;
     return listen.call(this, type, wrapped, opts);
   };
@@ -1410,9 +1428,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
         }
       } catch (e) {}
     }
-    // The channel can only be told once its socket is here, and the launcher answers
-    // before the game has one. A list asked for too early goes out here instead.
-    if (pending) tellTrack();
+    // A list held before the socket existed goes out on the first word back from the
+    // server, not here: sending it ahead of the game's hello is what the channel drops.
     return nativeSend.call(this, data);
   };
 
@@ -1480,6 +1497,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // the last one sounded.
   var prevShown = {};
   var lastChirp = 0;
+  // When the nearness tick last sounded, and how close the nearest tracked one was.
+  var lastTick = 0;
 
   window.__pkrWatch = function (list, colors) {
     watched = (list || []).slice(0, 6);
@@ -1520,6 +1539,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       return;
     }
     var blips = [], rims = [], fresh = [], hits = 0, nearest = null, out = null;
+    var nearSlot = 0, farSlot = 0;
     // The dial's up is north, the player's facing is radians about +x, so 90 turns
     // the arrow's apex from up to the way they are looking.
     var face = you.f === null || you.f === undefined ? null : 90 + (you.f * 180) / Math.PI;
@@ -1533,7 +1553,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       if (d > RING_M) continue;
       if (!prevShown[w.id]) fresh.push(w);
       hits++;
-      if (nearest === null || d < nearest) nearest = d;
+      if (nearest === null || d < nearest) { nearest = d; nearSlot = slot; }
       blips.push({
         id: w.id,
         x: MID + (dx / RING_M) * SPAN,
@@ -1555,6 +1575,8 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var hz = NOTES[rang < 0 ? 0 : rang];
       if (shinyNew) { chirp(hz * 2, 0.2, 0); chirp(hz * 3, 0.22, 0.15); }
       else chirp(hz, 0.16, 0);
+      // The nearness tick waits its turn instead of doubling up on the arrival note.
+      lastTick = struck;
     }
     prevShown = {};
     for (var bi = 0; bi < blips.length; bi++) prevShown[blips[bi].id] = 1;
@@ -1602,7 +1624,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var turn = (Math.atan2(hx, -hz) * 180) / Math.PI;
       if (h.turn !== undefined && Math.abs(((turn - h.turn + 540) % 360) - 180) < 15) turn = h.turn;
       h.turn = turn;
-      if (out === null || hd < out) out = hd;
+      if (out === null || hd < out) { out = hd; farSlot = slot; }
       // The game's own dial marks one past its ring with an arc of rough bearing on the
       // rim, not an arrow: the bearing is only known to within the arc, and it sits just
       // inside the casing so it never crowds the blips.
@@ -1615,6 +1637,22 @@ const TRACKER_OVERLAY_JS: &str = r##"
           " A " + RIM + " " + RIM + " 0 0 1 " + (MID + RIM * Math.cos(a + half)).toFixed(2) + " " +
           (MID + RIM * Math.sin(a + half)).toFixed(2)
       });
+    }
+    // A tick that quickens as the nearest tracked one closes in, the way the game's own
+    // radar ticks. One species at a time, the nearest, so six picks do not make a racket
+    // and the ear can still tell which slot it is by the note.
+    var tickD = nearest !== null ? nearest : out;
+    var tickSlot = nearest !== null ? nearSlot : farSlot;
+    if (shown && tickD !== null) {
+      // The game's own heat curve: slow at the edge, quick when it is on top of you.
+      var heat = 1 - Math.log(1 + tickD / 8) / Math.log(1 + 300 / 8);
+      heat = Math.max(0, Math.min(1, heat));
+      var gap = 3200 - 2800 * heat;
+      var ticked = Date.now();
+      if (ticked - lastTick > gap) {
+        lastTick = ticked;
+        chirp(NOTES[tickSlot < 0 ? 0 : tickSlot], 0.07, 0, 0.09 + 0.17 * heat);
+      }
     }
     // A herd stands in one spot, so five dots land in the same pixel and read as one.
     // Nothing is moved: a dot has to sit where the Pokemon really is. The ones that
