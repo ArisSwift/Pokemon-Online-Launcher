@@ -33,7 +33,7 @@ The picker remembers your six, their colours and the one you listen to between l
 
 ## What it does not do
 
-It does not include any games. pokem.onl builds its world from copies you own, and the launcher only links to the page that explains how to make them. There is no tray icon, no second window and no login screen. You sign in on the site like you would in a browser.
+It does not include any games. pokem.onl builds its world from copies you own, and the launcher only links to the page that explains how to make them. There is no tray icon and no login screen. You sign in on the site like you would in a browser.
 
 ## Download
 
