@@ -9,7 +9,7 @@
 //! The same staging step applies there: the install directory or the app bundle is
 //! renamed aside, the new one takes its place, and the new build is started.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -345,31 +345,52 @@ pub fn install(target: &Target) -> Result<(), String> {
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn swap_script(target: &Target, pid: u32, start: bool) -> String {
     let quote = |path: &Path| path.display().to_string().replace('"', "");
-    let (path, staging, backup) = (
+    let (path, staging, backup, launch) = (
         quote(&target.path),
         quote(&target.staging),
         quote(&target.backup),
+        quote(&target.launch),
     );
+    // Windows will not rename a folder that is any process's working directory, and this
+    // script inherits the launcher's. `cd` out of the install folder before the first
+    // move, or every attempt below is refused and the old build is the one that comes
+    // back with the pill still on it. The script lives beside the folder, so its own
+    // directory is always a safe place to stand.
+    let mut text = String::from(
+        "@echo off\r\nsetlocal\r\ncd /d \"%~dp0.\" 2>nul\r\nif errorlevel 1 cd /d \"%SystemRoot%\"\r\nset \"log=%TEMP%\\pokem-online-update.log\"\r\n",
+    );
+    // One line per step, so a machine we cannot see can still tell us where it stopped.
+    text.push_str(&format!(
+        "echo [%DATE% %TIME%] update for pid {pid} begins >>\"%log%\"\r\n"
+    ));
     // Wait for this process to end: sixty tries of about a second, so a slow quit still
     // gets its update.
-    let mut text = format!(
-        "@echo off\r\nsetlocal\r\nfor /l %%i in (1,1,60) do (\r\n  tasklist /FI \"PID eq {pid}\" /NH 2>nul | findstr /C:\" {pid} \" >nul\r\n  if errorlevel 1 goto swap\r\n  ping -n 2 127.0.0.1 >nul\r\n)\r\n"
-    );
-    // The folder can still be held for a moment after the process goes, by the helper
-    // processes it started, so the move is tried for a while before giving up.
     text.push_str(&format!(
-        ":swap\r\nping -n 3 127.0.0.1 >nul\r\nset \"tries=0\"\r\n:trymove\r\nif exist \"{backup}\" rmdir /s /q \"{backup}\"\r\nmove \"{path}\" \"{backup}\" >nul 2>&1\r\nif not errorlevel 1 goto putnew\r\nset /a tries+=1\r\nif %tries% geq 20 goto end\r\nping -n 2 127.0.0.1 >nul\r\ngoto trymove\r\n:putnew\r\nmove \"{staging}\" \"{path}\"\r\nif errorlevel 1 goto undo\r\n"
+        "for /l %%i in (1,1,60) do (\r\n  tasklist /FI \"PID eq {pid}\" /NH 2>nul | findstr /C:\" {pid} \" >nul\r\n  if errorlevel 1 goto swap\r\n  ping -n 2 127.0.0.1 >nul\r\n)\r\necho [%DATE% %TIME%] the launcher was still up, swapping anyway >>\"%log%\"\r\n"
+    ));
+    // The folder can still be held for a moment after the process goes, by the helper
+    // processes it started, so both moves are tried for a while before giving up.
+    // Anything an earlier attempt left behind is cleared first: `move` refuses to write
+    // over a folder that is already there, and a copy it cannot delete is parked under a
+    // name of its own instead, so one stuck attempt never blocks the next one.
+    text.push_str(&format!(
+        ":swap\r\nping -n 3 127.0.0.1 >nul\r\nfor /d %%d in (\"{backup}-*\") do rmdir /s /q \"%%d\" >nul 2>&1\r\nif exist \"{backup}\" rmdir /s /q \"{backup}\" >nul 2>&1\r\nset \"aside={backup}\"\r\nif exist \"{backup}\" set \"aside={backup}-{pid}\"\r\nset \"tries=0\"\r\n:trymove\r\nmove \"{path}\" \"%aside%\" >nul 2>&1\r\nif not errorlevel 1 goto putnew\r\nset /a tries+=1\r\nif %tries% geq 20 goto failed\r\nping -n 2 127.0.0.1 >nul\r\ngoto trymove\r\n:putnew\r\nset \"tries=0\"\r\n:tryput\r\nmove \"{staging}\" \"{path}\" >nul 2>&1\r\nif not errorlevel 1 goto moved\r\nset /a tries+=1\r\nif %tries% geq 10 goto undo\r\nping -n 2 127.0.0.1 >nul\r\ngoto tryput\r\n:moved\r\necho [%DATE% %TIME%] the new build is in place >>\"%log%\"\r\n"
     ));
     if start {
         // The new process waits for this one to let go of the single instance socket.
         text.push_str(&format!(
-            "set \"POKEM_WAIT_INSTANCE=1\"\r\nstart \"\" \"{}\"\r\n",
-            quote(&target.launch)
+            "set \"POKEM_WAIT_INSTANCE=1\"\r\nstart \"\" /d \"{path}\" \"{launch}\"\r\necho [%DATE% %TIME%] the new build was started >>\"%log%\"\r\n"
         ));
     }
+    // A failed swap never leaves the player with nothing opened. The checked copy stays
+    // staged, so the next try moves it without downloading it again.
     text.push_str(&format!(
-        "goto end\r\n:undo\r\nmove \"{backup}\" \"{path}\"\r\n:end\r\n"
+        "goto end\r\n:undo\r\necho [%DATE% %TIME%] the new copy would not move in, putting the old one back >>\"%log%\"\r\nmove \"%aside%\" \"{path}\"\r\n:failed\r\necho [%DATE% %TIME%] the swap failed, starting the old build >>\"%log%\"\r\n"
     ));
+    if start {
+        text.push_str(&format!("start \"\" /d \"{path}\" \"{launch}\"\r\n"));
+    }
+    text.push_str(":end\r\n");
     text
 }
 
@@ -532,6 +553,32 @@ pub fn staged_hash(target: &Target) -> Option<String> {
 
 pub fn record_hash(target: &Target, hash: &str) {
     let _ = std::fs::write(with_suffix(&target.staging, ".sha256"), hash);
+}
+
+/// The release a staged copy came from, so a copy left by an attempt that failed is not
+/// mistaken for the newest one and the whole download is not made a second time.
+pub fn record_tag(target: &Target, tag: &str) {
+    let _ = std::fs::write(with_suffix(&target.staging, ".tag"), tag);
+}
+
+pub fn staged_tag(target: &Target) -> Option<String> {
+    std::fs::read_to_string(with_suffix(&target.staging, ".tag"))
+        .ok()
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
+/// One line in the same log the Windows swap script writes to. A machine nobody can look
+/// at still has to be able to say what it downloaded and what it did with it.
+pub fn log_line(text: &str) {
+    let path = std::env::temp_dir().join("pokem-online-update.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "{text}");
+    }
 }
 
 pub fn remove_any(path: &Path) {
@@ -773,8 +820,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn windows_target() -> Target {
-        let path = PathBuf::from(r"C:\Games\Pokem Online");
+    #[test]
+    fn a_staged_copy_remembers_which_release_it_came_from() {
+        let dir = std::env::temp_dir().join(format!("pokem-tag-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = Target {
+            kind: Kind::WindowsDir,
+            path: dir.join("install"),
+            part: dir.join("install.update.zip"),
+            staging: dir.join("install.update"),
+            backup: dir.join("install.old"),
+            asset: "pokem-online-windows-x86_64.zip",
+            launch: dir.join("install").join("pokem-online.exe"),
+        };
+        assert!(staged_tag(&target).is_none());
+        record_tag(&target, "v0.5.4");
+        assert_eq!(staged_tag(&target).as_deref(), Some("v0.5.4"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn windows_target() -> Target {        let path = PathBuf::from(r"C:\Games\Pokem Online");
         Target {
             kind: Kind::WindowsDir,
             part: with_suffix(&path, ".update.zip"),
@@ -792,22 +858,41 @@ mod tests {
         let script = swap_script(&target, 4321, true);
         // It must not touch a folder that is still locked by the running build.
         assert!(script.starts_with("@echo off\r\n"));
+        // And it must not stand in the folder it is about to move: Windows refuses to
+        // rename any process's working directory, this script's included.
+        let out = script.find(r#"cd /d "%~dp0.""#).expect("the script steps out first");
+        let first_move = script.find("move ").expect("a move");
+        assert!(out < first_move, "the working directory must leave before the move");
         assert!(script.contains(r#"tasklist /FI "PID eq 4321" /NH"#));
         assert!(script.contains(r#"findstr /C:" 4321 ""#));
         assert!(script.contains("if errorlevel 1 goto swap"));
         // The helper processes can keep hold of the folder for a moment after the quit.
         assert!(script.contains(":trymove"));
-        assert!(script.contains(r#"if %tries% geq 20 goto end"#));
+        assert!(script.contains(r#"if %tries% geq 20 goto failed"#));
         assert!(script.contains("goto trymove"));
         // Old copy aside, new copy in, and put back if that second move fails.
-        assert!(script.contains(r#"move "C:\Games\Pokem Online" "C:\Games\Pokem Online.old""#));
+        // A folder a past attempt left behind is cleared first, and never blocks this
+        // run: if it will not delete, the old copy goes to a fresh name beside it.
+        assert!(script.contains(r#"for /d %%d in ("C:\Games\Pokem Online.old-*") do rmdir /s /q "%%d""#));
+        assert!(script.contains(r#"if exist "C:\Games\Pokem Online.old" rmdir /s /q "C:\Games\Pokem Online.old""#));
+        assert!(script.contains(r#"set "aside=C:\Games\Pokem Online.old""#));
+        assert!(script.contains(r#"if exist "C:\Games\Pokem Online.old" set "aside=C:\Games\Pokem Online.old-4321""#));
+        assert!(script.contains(r#"move "C:\Games\Pokem Online" "%aside%""#));
         assert!(script.contains(r#"move "C:\Games\Pokem Online.update" "C:\Games\Pokem Online""#));
         assert!(script.contains(":putnew"));
+        assert!(script.contains(":tryput"));
         assert!(script.contains(":undo"));
-        assert!(script.contains(r#"move "C:\Games\Pokem Online.old" "C:\Games\Pokem Online""#));
-        // The new build has to wait for the single instance socket this one still holds.
+        assert!(script.contains(r#"move "%aside%" "C:\Games\Pokem Online""#));
+        // Every step is written down, so a player's machine can say where it stopped.
+        assert!(script.contains(r#"set "log=%TEMP%\pokem-online-update.log""#));
+        assert!(script.contains("the new build is in place"));
+        // The new build has to wait for the single instance socket this one still holds,
+        // and start in its own folder rather than wherever the script now stands.
         assert!(script.contains(r#"set "POKEM_WAIT_INSTANCE=1""#));
-        assert!(script.contains(r#"start "" "C:\Games\Pokem Online\pokem-online.exe""#));
+        assert!(script.contains(r#"start "" /d "C:\Games\Pokem Online" "C:\Games\Pokem Online\pokem-online.exe""#));
+        // A swap that fails still opens the build that is still on disk.
+        let failed = script.find(":failed").expect("a failed ending");
+        assert!(script[failed..].contains(r#"start "" /d "C:\Games\Pokem Online""#));
         assert!(script.contains("\r\n"));
     }
 
@@ -820,12 +905,13 @@ mod tests {
     }
 
     #[test]
-    fn a_quote_in_the_folder_name_cannot_break_the_script() {
-        let mut target = windows_target();
+    fn a_quote_in_the_folder_name_cannot_break_the_script() {        let mut target = windows_target();
         target.path = PathBuf::from("C:\\Games\\Pokem \"Online\"");
         target.backup = with_suffix(&target.path, ".old");
         target.staging = with_suffix(&target.path, ".update");
         let script = swap_script(&target, 7, true);
-        assert!(script.contains(r#"move "C:\Games\Pokem Online" "C:\Games\Pokem Online.old""#));
+        // The stray quotes are dropped, so every path below stays a single argument.
+        assert!(script.contains(r#"set "aside=C:\Games\Pokem Online.old""#));
+        assert!(!script.contains("\"C:\\Games\\Pokem \""));
     }
 }
