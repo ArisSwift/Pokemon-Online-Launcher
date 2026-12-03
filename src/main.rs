@@ -1253,6 +1253,16 @@ const TRACKER_OVERLAY_JS: &str = r##"
     queue();
   };
 
+  // Whether this copy may read the ground at all: this account's, or one with the pass.
+  // The launcher says so when the page asks what is on, and again the moment it opens.
+  // A copy with neither keeps its points to itself and never counts one.
+  var eyeOn = false;
+  window.__pkrEye = function (on) {
+    eyeOn = !!on;
+    if (!eyeOn) { spotsSent = 0; spotsLast = ""; }
+    queue();
+  };
+
   // The pod is drawn with the switches off after a reload, so it asks the launcher
   // where they were left. The window says the same on its own load.
   console.log("PO " + JSON.stringify({ cmd: "tracker-opts-ask" }));
@@ -1756,8 +1766,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     // Where a watched species comes back to. The nearest point inside the ring is drawn
     // hollow, so the spot stays on the dial when its wild is not standing on it. The odds
     // come from the points themselves: each one is a wild, so the share of the points
-    // nearby that belong to a species is the share of the spawns it gets.
-    if (watched.length) {
+    // nearby that belong to a species is the share of the spawns it gets. A copy without
+    // the eye never counts a point, so it draws only the wilds that are really there.
+    if (watched.length && eyeOn) {
       var pts = spawnPoints(), spots = [], were = [], counts = {}, total = 0, areaM = AREA_STEPS[0];
       // Every point that could count, with its distance, so the reach can be chosen first.
       for (var pi = 0; pi < pts.length; pi++) {
@@ -3953,6 +3964,9 @@ fn unlock_pass(code: &str) -> bool {
     // The window may be open right now, and the whole list is what the pass just bought.
     send_dex();
     ask_reach();
+    // The pass also opens the spawn ground, on the page as well as in the window.
+    send_eye();
+    send_spots();
     true
 }
 
@@ -3964,6 +3978,32 @@ fn send_pass() {
     let Some(frame) = browser.main_frame() else { return };
     let script = CefString::from("window.__pkrPass && window.__pkrPass(1)");
     frame.execute_java_script(Some(&script), None, 0);
+}
+
+/// Whether the ground around the player may be read at all. It is this account's and the
+/// pass's; a copy with neither gets nothing, not even a count.
+fn eye_ok() -> bool {
+    N8K.load(Ordering::Relaxed) || PASS.load(Ordering::Relaxed)
+}
+
+/// Tell the game's page whether the spawn ground may be read. With it off the page keeps
+/// its own points to itself and the dial only draws what is really out there.
+fn send_eye() {
+    let script = CefString::from(
+        format!(
+            "window.__pkrEye && window.__pkrEye({})",
+            if eye_ok() { 1 } else { 0 }
+        )
+        .as_str(),
+    );
+    if let Some(frame) = BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
 }
 
 /// Tell both pages where the three switches stand: the window so its rows agree, the
@@ -3987,15 +4027,20 @@ fn send_opts() {
             frame.execute_java_script(Some(&script), None, 0);
         }
     }
+    send_eye();
 }
 
 /// The odds beside each pick: how many of the spawn points nearby belong to it, and how
 /// close its nearest point is. It comes from the game's own live points, so the window
-/// only ever echoes what the world is really doing.
+/// only ever echoes what the world is really doing. A copy without the eye is told
+/// nothing, so the picks carry no odds at all.
 fn send_spots() {
-    let held = SPOTS.lock().ok().and_then(|held| held.clone());
-    let Some(text) = held else { return };
-    let script = CefString::from(format!("window.__pkrSpots && window.__pkrSpots({text})").as_str());
+    let text = SPOTS.lock().ok().and_then(|held| held.clone());
+    let said = match (eye_ok(), text) {
+        (true, Some(text)) => text,
+        _ => "null".to_owned(),
+    };
+    let script = CefString::from(format!("window.__pkrSpots && window.__pkrSpots({said})").as_str());
     if let Some(frame) = TRACKER_BROWSER
         .lock()
         .ok()
@@ -4626,9 +4671,11 @@ fn page_message(text: &str) {
             "tracker-opts-ask" => send_opts(),
             "tracker-spots" => {
                 let spots = value.get("s").cloned().unwrap_or(serde_json::Value::Null);
-                if let Ok(text) = serde_json::to_string(&spots) {
-                    if let Ok(mut held) = SPOTS.lock() {
-                        *held = Some(text);
+                if eye_ok() {
+                    if let Ok(text) = serde_json::to_string(&spots) {
+                        if let Ok(mut held) = SPOTS.lock() {
+                            *held = Some(text);
+                        }
                     }
                 }
                 send_spots();
@@ -4704,6 +4751,7 @@ fn page_message(text: &str) {
         if v3q(&who) && !N8K.swap(true, Ordering::Relaxed) {
             send_dex();
             ask_reach();
+            send_eye();
         }
     }
     let snapshot = Snapshot {
