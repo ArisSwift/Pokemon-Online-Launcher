@@ -65,11 +65,11 @@ const RELEASE_API: &str =
     "https://api.github.com/repos/ArisSwift/Pokemon-Online-Launcher/releases/latest";
 const RELEASE_PAGE: &str =
     "https://github.com/ArisSwift/Pokemon-Online-Launcher/releases/latest";
-/// An hour, so a release is noticed the same day it goes out. That is one call an hour,
-/// which is the whole of GitHub's 60 an hour limit for an address with no token: a
-/// refused check stays quiet and the next one catches up, so the worst case is a notice
-/// arriving late, never an error.
-const UPDATE_INTERVAL_SECS: u64 = 60 * 60;
+/// Five minutes, so a release is noticed while the game is still open instead of next
+/// time it starts. That is twelve calls an hour for a copy, and a check that is refused
+/// stays quiet and lets the next one catch up, so a busy address only ever gets a notice
+/// a little late, never an error.
+const UPDATE_INTERVAL_SECS: u64 = 5 * 60;
 
 static LAST_RECOVERY_MS: AtomicU64 = AtomicU64::new(0);
 /// Set while the browser is closing, so a renderer going away is not mistaken for a
@@ -130,6 +130,9 @@ static PASS: AtomicBool = AtomicBool::new(false);
 static ONLY_SHINY: AtomicBool = AtomicBool::new(false);
 static SOUND: AtomicBool = AtomicBool::new(true);
 static SHRINK: AtomicBool = AtomicBool::new(true);
+/// The last word from the game on nearby spawn spots, held so the window has something
+/// to put beside the picks the moment it opens.
+static SPOTS: Mutex<Option<String>> = Mutex::new(None);
 const T9P: &str = "33b078dab6cf4956de9f355001bd9dba468b0caf38ccb2d64367fc95faf671b0";
 /// The species the game itself calls legendary, so a borrowed pass never reaches one.
 const LEGENDARY_DEX: [u32; 21] = [
@@ -1044,6 +1047,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "#pkr .blip .n{position:absolute;left:6px;top:-8px;min-width:12px;height:12px;padding:0 2px;",
     "display:none;place-items:center;border-radius:7px;background:#0d1019;color:var(--pin);",
     "font:700 8px/1 system-ui,sans-serif;box-shadow:0 0 0 1px var(--pin),0 1px 3px rgba(0,0,0,.6)}",
+    // A hollow ring is a spot a watched species comes back to: there is no wild on it
+    // yet, so it stays dim and still, under the dots.
+    "#pkr .blip.spot{z-index:0;opacity:.62}",
+    "#pkr .blip.spot .dot{width:8px;height:8px;background:transparent;border:1.5px solid var(--pin);",
+    "box-shadow:0 0 6px var(--pin),0 0 0 1.5px rgba(13,16,25,.75)}",
     "@keyframes pkrping{0%{transform:scale(1);opacity:.9}70%{transform:scale(2.6);opacity:0}100%{opacity:0}}",
     "#pkr .rims{position:absolute;inset:0;pointer-events:none}",
     "#pkr .rims path{fill:none;stroke-width:5;stroke-linecap:round}",
@@ -1252,9 +1260,22 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // The wilds the channel is already sending, kept by id. Nothing is asked of the
   // server: the page reads the socket the game already has.
   var RING_M = 66;
+  // The ground the odds are counted over. A spawn is a small cluster, so a tight circle
+  // often holds too few points for a share to mean anything: this starts a little wider
+  // than the ring and grows a step at a time until it holds enough, then stops. Each step
+  // is a round number of metres, so the reading changes in clear jumps, not by the pixel.
+  var AREA_STEPS = [100, 150, 200, 250, 300];
+  var AREA_WANT = 20;
   var wilds = {};
   var far = {};
   var you = null;
+  // The game's own spawn points, read from the page it already runs. A point is where one
+  // species comes back to, so it can be shown before the wild is out. Points are laid once
+  // per region, so they are kept until the region changes or a few seconds have passed.
+  var spotsFor = { key: "", at: 0, list: [] };
+  // The last thing said to the window about the picks, so it is not told every frame.
+  var spotsSent = 0;
+  var spotsLast = "";
 
   function keep(w) {
     if (!w || w.id == null || w.national == null) return;
@@ -1299,6 +1320,31 @@ const TRACKER_OVERLAY_JS: &str = r##"
     try { m = JSON.parse(data); } catch (e) { return; }
     hear(m);
     if (m.t === "f" && m.wd) hear(m.wd);
+  }
+
+  // ---- spawn points -------------------------------------------------------------
+  // What the game knows before a wild is out: every point a wild comes back to, and which
+  // species that point lays. Nothing is copied out of the game's files: the page holds its
+  // own laid points while it runs, and the dial reads the ones for the region being stood
+  // in. A point is skipped when it belongs to someone (a ranch) or walks (a herd).
+  function spawnPoints() {
+    var now = Date.now();
+    if (spotsFor.list.length && now - spotsFor.at < 4000) return spotsFor.list;
+    spotsFor.at = now;
+    var list = [], first = [], here = "";
+    try {
+      var wr = window.__wr;
+      var rs = (wr && wr.regions) || [];
+      here = wr && wr.wd && wr.wd.key ? wr.wd.key : "";
+      for (var i = 0; i < rs.length; i++) {
+        var r = rs[i], pts = r && r.variety && r.variety.points;
+        if (!pts || !pts.length) continue;
+        if (!first.length) first = pts;
+        if (here && r.wd && r.wd.key === here) { list = pts; break; }
+      }
+    } catch (e) { list = []; }
+    spotsFor.list = list.length ? list : first;
+    return spotsFor.list;
   }
 
   // ---- far tracking --------------------------------------------------------------
@@ -1571,6 +1617,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
       return;
     }
     var blips = [], rims = [], fresh = [], hits = 0, nearest = null, out = null;
+    // Each watched species' share of the spawn ground around the player, for the dial's
+    // read line and the window's odds.
+    var spotPct = {};
     // How close each slot's own species is, so a tapped coin can tick on its distance.
     var slotNear = [], slotOut = [];
     // The dial's up is north, the player's facing is radians about +x, so 90 turns
@@ -1704,9 +1753,79 @@ const TRACKER_OVERLAY_JS: &str = r##"
       }
     }
 
+    // Where a watched species comes back to. The nearest point inside the ring is drawn
+    // hollow, so the spot stays on the dial when its wild is not standing on it. The odds
+    // come from the points themselves: each one is a wild, so the share of the points
+    // nearby that belong to a species is the share of the spawns it gets.
+    if (watched.length) {
+      var pts = spawnPoints(), spots = [], were = [], counts = {}, total = 0, areaM = AREA_STEPS[0];
+      // Every point that could count, with its distance, so the reach can be chosen first.
+      for (var pi = 0; pi < pts.length; pi++) {
+        var p = pts[pi];
+        if (!p || !p.national || p.tame || p.herd !== undefined) continue;
+        var pdx = p.x - you.x, pdz = p.z - you.z;
+        var pd = Math.sqrt(pdx * pdx + pdz * pdz);
+        if (pd) spots.push({ p: p, d: pd });
+      }
+      // Widen until the circle holds enough spawns to mean something, then stop.
+      for (var ai = 0; ai < AREA_STEPS.length; ai++) {
+        var reach = AREA_STEPS[ai], held = 0;
+        for (var hi = 0; hi < spots.length; hi++) if (spots[hi].d <= reach) held++;
+        areaM = reach;
+        if (held >= AREA_WANT) break;
+      }
+      for (var si = 0; si < spots.length; si++) {
+        if (spots[si].d > areaM) continue;
+        var q = spots[si].p;
+        total++;
+        counts[q.national] = (counts[q.national] || 0) + 1;
+        for (var wi = 0; wi < watched.length; wi++) {
+          if (watched[wi] !== q.national) continue;
+          if (!were[wi] || spots[si].d < were[wi].d) were[wi] = { d: spots[si].d, x: q.x, z: q.z };
+        }
+      }
+      var stats = [];
+      for (var wi = 0; wi < watched.length; wi++) {
+        var near = were[wi];
+        var share = total ? (counts[watched[wi]] || 0) / total : 0;
+        // The tapped coin's share is read out on the dial, so it is kept here by species.
+        spotPct[watched[wi]] = share;
+        stats.push({
+          n: watched[wi],
+          p: share,
+          d: near ? Math.round(near.d) : -1,
+          a: areaM
+        });
+        if (near && near.d <= RING_M) {
+          blips.push({
+            id: "spot-" + watched[wi],
+            x: MID + ((near.x - you.x) / RING_M) * SPAN,
+            y: MID + ((near.z - you.z) / RING_M) * SPAN,
+            pin: PINS[wi],
+            spot: true
+          });
+        }
+      }
+      var saidSpots = JSON.stringify(stats);
+      if (saidSpots !== spotsLast || Date.now() - spotsSent > 6000) {
+        spotsLast = saidSpots;
+        spotsSent = Date.now();
+        console.log("PO " + JSON.stringify({ cmd: "tracker-spots", s: stats }));
+      }
+    }
+
     settle(blips.length > 0 || rims.length > 0);
     var read;
-    if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
+    // A tapped coin puts that species first: its odds on the ground, then how far away
+    // it is, near or out past the ring. With no coin tapped the line stays a count.
+    var tp = listen >= 0 ? spotPct[watched[listen]] : undefined;
+    if (tp !== undefined) {
+      var pct = Math.round(tp * 100) + "%";
+      if (slotNear[listen] !== undefined) read = "<b>" + pct + "</b> &middot; " + Math.round(slotNear[listen]) + " m";
+      else if (slotOut[listen] !== undefined) read = "<b>" + pct + "</b> &middot; out " + Math.round(slotOut[listen]) + " m";
+      else read = "<b>" + pct + "</b> &middot; not out";
+    }
+    else if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
     else if (hits) read = "<b>" + hits + "</b> &middot; nearest " + Math.round(nearest) + " m";
     else if (out !== null) read = "<b>--</b> &middot; out " + Math.round(out) + " m";
     else if (onlyShiny) read = "<b>--</b> &middot; no shinies near";
@@ -1775,8 +1894,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var el = nodes[b.id];
       if (!el) {
         el = document.createElement("div");
-        el.className = b.rim ? "blip rim" : "blip";
-        el.innerHTML = '<span class="ping"></span><span class="dot"></span><span class="n"></span>';
+        el.className = b.spot ? "blip spot" : b.rim ? "blip rim" : "blip";
+        el.innerHTML = b.spot
+          ? '<span class="dot"></span>'
+          : '<span class="ping"></span><span class="dot"></span><span class="n"></span>';
         nodes[b.id] = el;
         blips.appendChild(el);
       }
@@ -1995,36 +2116,50 @@ fn fetch_latest_tag() -> Option<String> {
     value.get("tag_name")?.as_str().map(str::to_owned)
 }
 
-/// Once an hour, ask GitHub for the newest release. A failed check stays quiet: a missing
-/// notice is not worth an error on anyone's screen.
+/// Every five minutes, ask GitHub for the newest release. A failed check stays quiet: a
+/// missing notice is not worth an error on anyone's screen.
 fn spawn_update_check(cache: String) {
-    std::thread::spawn(move || {
-        let now = now_ms() / 1000;
-        // POKEM_UPDATE_TAG pretends a release exists, so the notice can be looked at
-        // without cutting one.
-        let forced = std::env::var("POKEM_UPDATE_TAG").ok().filter(|tag| !tag.is_empty());
-        let latest = match forced {
-            Some(tag) => Some(tag),
-            None => match read_update_cache(&cache) {
-                Some((tag, checked)) if now.saturating_sub(checked) < UPDATE_INTERVAL_SECS => {
-                    Some(tag)
-                }
-                _ => fetch_latest_tag().inspect(|tag| write_update_cache(&cache, tag, now)),
-            },
-        };
-        let Some(latest) = latest else { return };
-        if !is_newer(&latest) {
-            return;
-        }
-        if debug_echo() {
-            eprintln!("update available: {latest}");
-        }
-        if let Ok(mut slot) = UPDATE_READY.lock() {
-            *slot = Some(latest.clone());
-        }
-        let mut task = ShowUpdateNotice::new(latest);
-        post_task(ThreadId::UI, Some(&mut task));
+    std::thread::spawn(move || loop {
+        check_update_once(&cache);
+        std::thread::sleep(Duration::from_secs(UPDATE_INTERVAL_SECS));
     });
+}
+
+/// One look, and the notice if it is new to this run.
+fn check_update_once(cache: &str) {
+    let now = now_ms() / 1000;
+    // POKEM_UPDATE_TAG pretends a release exists, so the notice can be looked at
+    // without cutting one.
+    let forced = std::env::var("POKEM_UPDATE_TAG").ok().filter(|tag| !tag.is_empty());
+    let latest = match forced {
+        Some(tag) => Some(tag),
+        None => match read_update_cache(cache) {
+            Some((tag, checked)) if now.saturating_sub(checked) < UPDATE_INTERVAL_SECS => {
+                Some(tag)
+            }
+            _ => fetch_latest_tag().inspect(|tag| write_update_cache(cache, tag, now)),
+        },
+    };
+    let Some(latest) = latest else { return };
+    if !is_newer(&latest) {
+        return;
+    }
+    // The pill is already out for this one, so a later check does not raise it again.
+    let known = UPDATE_READY
+        .lock()
+        .map(|held| held.as_deref() == Some(latest.as_str()))
+        .unwrap_or(false);
+    if known {
+        return;
+    }
+    if debug_echo() {
+        eprintln!("update available: {latest}");
+    }
+    if let Ok(mut slot) = UPDATE_READY.lock() {
+        *slot = Some(latest.clone());
+    }
+    let mut task = ShowUpdateNotice::new(latest);
+    post_task(ThreadId::UI, Some(&mut task));
 }
 
 /// The pill belongs to the splash: its shape, its animation and its words all live in
@@ -3854,6 +3989,23 @@ fn send_opts() {
     }
 }
 
+/// The odds beside each pick: how many of the spawn points nearby belong to it, and how
+/// close its nearest point is. It comes from the game's own live points, so the window
+/// only ever echoes what the world is really doing.
+fn send_spots() {
+    let held = SPOTS.lock().ok().and_then(|held| held.clone());
+    let Some(text) = held else { return };
+    let script = CefString::from(format!("window.__pkrSpots && window.__pkrSpots({text})").as_str());
+    if let Some(frame) = TRACKER_BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
+}
+
 fn load_watched() {
     let Ok(text) = std::fs::read_to_string(watch_file()) else { return };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return };
@@ -4427,6 +4579,7 @@ fn page_message(text: &str) {
                 send_wiki();
                 send_watched();
                 send_opts();
+                send_spots();
                 if let Some(frame) = TRACKER_BROWSER
                     .lock()
                     .ok()
@@ -4471,6 +4624,15 @@ fn page_message(text: &str) {
                 send_opts();
             }
             "tracker-opts-ask" => send_opts(),
+            "tracker-spots" => {
+                let spots = value.get("s").cloned().unwrap_or(serde_json::Value::Null);
+                if let Ok(text) = serde_json::to_string(&spots) {
+                    if let Ok(mut held) = SPOTS.lock() {
+                        *held = Some(text);
+                    }
+                }
+                send_spots();
+            }
             "tracker-watch" => {
                 let list: Vec<u32> = value
                     .get("picks")
