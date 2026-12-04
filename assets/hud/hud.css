@@ -1913,8 +1913,375 @@ html.pmphud #tracker.folded::after { content: none !important; }
 html.pmphud #tracker.folded .tq { display: none !important; }
 html.pmphud #tracker.folded > .tab { display: grid !important; grid-area: 1 / 1 / 2 / 2 !important; }
 
-/* the target chip keeps clear of the column, under it */
+/* ================= the place banner and the target card =================
+ * The banner is their #discovery: a kicker, a name and one line. The card is
+ * their #target: kicker, sprite, name and level, type, marks, the HP bar the
+ * party window wears, then ability and potential. Their handlers, our plate.
+ */
+
+/* the banner: centred where it lands, their three lines only */
+html.pmphud #discovery {
+  position: fixed !important;
+  left: 50% !important;
+  top: 96px !important;
+  width: min(420px, calc(100vw - 32px)) !important;
+  padding: 9px 18px 10px !important;
+  margin: 0 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  text-align: center !important;
+  text-shadow: none !important;
+  opacity: 0 !important;
+  transform: translate(-50%, -12px) !important;
+  transition: opacity 0.5s, transform 0.5s cubic-bezier(0.2, 1, 0.3, 1) !important;
+  pointer-events: none !important;
+  z-index: 5 !important;
+}
+html.pmphud #discovery.on { opacity: 1 !important; transform: translate(-50%, 0) !important; }
+html.pmphud #discovery small {
+  display: block !important;
+  font: 700 8.5px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.2em !important;
+  text-transform: uppercase !important;
+  color: #f59e0b !important;
+}
+html.pmphud #discovery b {
+  display: block !important;
+  margin: 3px 0 !important;
+  font: 700 15px/1.15 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  color: #ffffff !important;
+}
+html.pmphud #discovery p {
+  margin: 0 !important;
+  font: 400 9.5px/1.4 ui-monospace, Menlo, monospace !important;
+  color: rgb(255 255 255 / 0.7) !important;
+}
+html.pmphud #discovery.quest { border-color: #c8962c !important; }
+html.pmphud #discovery.quest b::before,
+html.pmphud #discovery.quest b::after { content: '✦' !important; margin: 0 0.45em !important; color: #e0a83a !important; }
+
+/* the place's own name, the same plate and the same purpose as a discovery */
+html.pmphud #sign {
+  position: fixed !important;
+  left: 50% !important;
+  top: 96px !important;
+  max-width: min(420px, calc(100vw - 32px)) !important;
+  padding: 9px 18px 10px !important;
+  margin: 0 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  text-align: center !important;
+  text-shadow: none !important;
+  font: 700 15px/1.15 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  transform: translate(-50%, -140px) !important;
+  transition: transform 0.35s cubic-bezier(0.2, 1, 0.3, 1) !important;
+  pointer-events: none !important;
+  z-index: 5 !important;
+}
+html.pmphud #sign.on { transform: translate(-50%, 0) !important; }
+html.pmphud #sign::before {
+  content: 'Location' !important;
+  display: block !important;
+  margin-bottom: 3px !important;
+  font: 700 8.5px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.2em !important;
+  color: #f59e0b !important;
+}
+html.pmphud #sign small {
+  display: block !important;
+  margin-top: 4px !important;
+  font: 400 9.5px/1.4 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  color: rgb(255 255 255 / 0.7) !important;
+}
+
+/* the black between scenes covers the corner too, as it covers the rest of the HUD */
+html.pmphud #fade { z-index: 7 !important; }
+
+/* the card: under the log, the same plate, their order of parts */
 html.pmphud #target {
+  position: fixed !important;
   top: 376px !important;
   right: 10px !important;
+  left: auto !important;
+  bottom: auto !important;
+  display: grid !important;
+  width: 248px !important;
+  padding: 9px 10px 10px !important;
+  grid-template-columns: 56px minmax(0, 1fr) !important;
+  align-items: start !important;
+  gap: 5px 9px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  font: 400 10px/1.4 ui-monospace, Menlo, monospace !important;
+  text-shadow: none !important;
+  transform: none !important;
+  translate: none !important;
+  cursor: pointer !important;
+  z-index: 5 !important;
 }
+html.pmphud #target.gone {
+  translate: calc(100% + 12px) 0 !important;
+  visibility: hidden !important;
+  transition: translate 0.16s ease-in, visibility 0s 0.16s !important;
+}
+html.pmphud #target.stowed {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: auto !important;
+  padding: 6px 10px !important;
+}
+html.pmphud #target.stowed .led { position: static !important; }
+html.pmphud #target.stowed .slotlbl {
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.7) !important;
+}
+
+/* the light and the word in the corner */
+html.pmphud #target .led {
+  position: absolute !important;
+  right: 8px !important;
+  top: 8px !important;
+  width: 7px !important;
+  height: 7px !important;
+  border-radius: 50% !important;
+  background: #4ade80 !important;
+  box-shadow: none !important;
+}
+html.pmphud #target .kick {
+  position: absolute !important;
+  right: 26px !important;
+  top: 8px !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.55) !important;
+}
+html.pmphud #target canvas {
+  grid-row: span 2 !important;
+  width: 56px !important;
+  height: 56px !important;
+  border-radius: 6px !important;
+  background: rgb(255 255 255 / 0.04) !important;
+  box-shadow: none !important;
+}
+
+/* its name, its level, its type, its marks */
+html.pmphud #target .who { min-width: 0 !important; display: block !important; }
+html.pmphud #target .who b {
+  display: inline !important;
+  min-width: 0 !important;
+  padding-right: 0 !important;
+  font: 700 12.5px/1.1 ui-monospace, Menlo, monospace !important;
+  color: #ffffff !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+html.pmphud #target .lv {
+  display: inline !important;
+  margin-left: 6px !important;
+  font: 700 9px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.08em !important;
+  color: rgb(255 255 255 / 0.55) !important;
+}
+html.pmphud #target .lv.unk { opacity: 0.8 !important; }
+html.pmphud #target .lv.over { color: #ff6a5a !important; }
+html.pmphud #target .types {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 4px !important;
+  margin-top: 4px !important;
+}
+html.pmphud #target .type {
+  padding: 3px 6px !important;
+  border: 1px solid color-mix(in srgb, var(--c, #f2703c) 70%, transparent) !important;
+  border-radius: 4px !important;
+  background: color-mix(in srgb, var(--c, #f2703c) 12%, transparent) !important;
+  color: var(--c, #f2703c) !important;
+  font: 700 7.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+}
+html.pmphud #target .marks {
+  display: flex !important;
+  align-items: baseline !important;
+  gap: 7px !important;
+  margin-top: 3px !important;
+  font: 400 9.5px/1.2 ui-monospace, Menlo, monospace !important;
+  color: rgb(255 255 255 / 0.7) !important;
+}
+html.pmphud #target .marks .cond { font-style: normal !important; color: #ff8a4c !important; }
+html.pmphud #target .marks .temper { font: inherit !important; color: rgb(255 255 255 / 0.7) !important; }
+
+/* the bar the party window wears: angled ends, a dark bed, the green fill */
+html.pmphud #target .hpline {
+  grid-column: 1 / -1 !important;
+  display: grid !important;
+  grid-template-columns: 20px minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 7px !important;
+  margin: 0 !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.6) !important;
+}
+html.pmphud #target .hpline i.hp {
+  position: relative !important;
+  display: block !important;
+  height: 15px !important;
+  border-radius: 0 !important;
+  background: color-mix(in srgb, #3fbf63 80%, transparent) !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+}
+html.pmphud #target .hpline i.hp::before {
+  content: '' !important;
+  position: absolute !important;
+  inset: 2px !important;
+  background: rgb(0 0 0 / 0.5) !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) !important;
+  pointer-events: none !important;
+}
+html.pmphud #target .hpline i.hp::after {
+  content: '' !important;
+  position: absolute !important;
+  left: 2px !important;
+  top: 2px !important;
+  bottom: 2px !important;
+  width: calc(var(--f, 1) * (100% - 4px)) !important;
+  background: linear-gradient(90deg, #3fbf63, color-mix(in srgb, #3fbf63 72%, #ffffff)) !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) !important;
+  pointer-events: none !important;
+}
+html.pmphud #target .hpline .pct {
+  font: 700 9px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.06em !important;
+  color: #ffffff !important;
+}
+
+/* ability and potential, the two readings */
+html.pmphud #target dl.insight {
+  grid-column: 1 / -1 !important;
+  display: grid !important;
+  grid-template-columns: 56px minmax(0, 1fr) !important;
+  gap: 3px 8px !important;
+  margin: 1px 0 0 !important;
+  font: 400 9.5px/1.35 ui-monospace, Menlo, monospace !important;
+}
+html.pmphud #target dl.insight dt {
+  font: 700 8.5px/1.35 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.6) !important;
+}
+html.pmphud #target dl.insight dd {
+  margin: 0 !important;
+  font: 700 9.5px/1.35 ui-monospace, Menlo, monospace !important;
+  color: #ffffff !important;
+}
+html.pmphud #target dl.insight dd.unk { color: rgb(255 255 255 / 0.7) !important; }
+html.pmphud #target dl.insight .gr { color: var(--g, #f59e0b) !important; }
+
+/* the rest of its lines, only when the game has them */
+html.pmphud #target .moline {
+  grid-column: 1 / -1 !important;
+  display: grid !important;
+  grid-template-columns: 56px minmax(0, 1fr) !important;
+  align-items: center !important;
+  gap: 8px !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.6) !important;
+}
+html.pmphud #target .cue {
+  grid-column: 1 / -1 !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: #f59e0b !important;
+}
+html.pmphud #target .aura {
+  grid-column: 1 / -1 !important;
+  font: 400 9.5px/1.35 ui-monospace, Menlo, monospace !important;
+  color: #ff8a4c !important;
+}
+html.pmphud #target .aura.closed { color: rgb(255 255 255 / 0.55) !important; }
+html.pmphud #target .catch {
+  grid-column: 1 / -1 !important;
+  font: 600 9px/1.3 ui-monospace, Menlo, monospace !important;
+  color: #f59e0b !important;
+}
+
+/* the put-away key, their ⏏ */
+html.pmphud #target .stow {
+  position: absolute !important;
+  right: 4px !important;
+  bottom: 4px !important;
+  width: 20px !important;
+  height: 18px !important;
+  padding: 0 !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: #f59e0b !important;
+  font: 700 9px/1 ui-monospace, Menlo, monospace !important;
+  box-shadow: none !important;
+}
+
+/* the tight chip: the sprite, the name, the level, the bar */
+html.pmphud #target:not(.out) {
+  width: 176px !important;
+  padding: 7px 9px !important;
+  grid-template-columns: 36px minmax(0, 1fr) !important;
+  gap: 4px 8px !important;
+}
+html.pmphud #target:not(.out) canvas { width: 36px !important; height: 36px !important; grid-row: span 2 !important; }
+html.pmphud #target:not(.out) .who {
+  display: flex !important;
+  align-items: baseline !important;
+  flex-wrap: nowrap !important;
+  gap: 6px !important;
+}
+html.pmphud #target:not(.out) .lv { white-space: nowrap !important; }
+html.pmphud #target:not(.out) .stow { display: none !important; }
+html.pmphud #target:not(.out) .hpline {
+  grid-column: 2 !important;
+  grid-template-columns: 0 minmax(0, 1fr) auto !important;
+  font-size: 0 !important;
+}
+html.pmphud #target:not(.out) :is(.kick, .types, .marks, .cue, .catch, .insight, .moline, .aura) { display: none !important; }
+
+/* the card keeps its place under the column, and rises with it */
+html.pmphud body:not(.minimap-on) #target { top: 200px !important; }
+html.pmphud body:has(#tracker.folded) #target { top: 286px !important; }
+html.pmphud body:not(.minimap-on):has(#tracker.folded) #target { top: 110px !important; }
