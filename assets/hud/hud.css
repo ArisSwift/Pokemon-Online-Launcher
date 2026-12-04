@@ -1989,7 +1989,7 @@ html.pmphud #sign {
   font: 700 15px/1.15 ui-monospace, Menlo, monospace !important;
   letter-spacing: 0.08em !important;
   text-transform: uppercase !important;
-  transform: translate(-50%, -140px) !important;
+  transform: translate(-50%, -220px) !important;
   transition: transform 0.35s cubic-bezier(0.2, 1, 0.3, 1) !important;
   pointer-events: none !important;
   z-index: 5 !important;
