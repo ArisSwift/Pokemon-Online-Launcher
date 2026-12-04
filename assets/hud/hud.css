@@ -1449,8 +1449,8 @@ html.pmphud #rail::after {
   top: auto !important;
   bottom: 0 !important;
   translate: -50% 0 !important;
-  width: 148px !important;
-  height: 156px !important;
+  width: 112px !important;
+  height: 92px !important;
   margin: 0 !important;
   border: 2px solid rgb(98 109 180 / 0.55) !important;
   border-radius: 8px !important;
@@ -1460,26 +1460,26 @@ html.pmphud #rail::after {
   background-clip: padding-box !important;
   box-shadow: none !important;
   z-index: 5 !important;
-  transition: width 0.3s cubic-bezier(0.2, 1.15, 0.4, 1) !important;
+  transition: width 0.3s cubic-bezier(0.2, 1.15, 0.4, 1), height 0.3s cubic-bezier(0.2, 1.15, 0.4, 1) !important;
   pointer-events: none !important;
 }
-html.pmphud body.tc-any #rail::after { width: 372px !important; }
+html.pmphud body.tc-any #rail::after { width: 372px !important; height: 156px !important; }
 
 /* the ball: the game's own sprite and name, the same size in both states */
 html.pmphud #rail #btn-ball {
   position: fixed !important;
-  left: calc(50% - 60px) !important;
+  left: calc(50% - 56px) !important;
   right: auto !important;
   top: auto !important;
-  bottom: 12px !important;
+  bottom: 0 !important;
   translate: none !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
   justify-content: center !important;
   gap: 9px !important;
-  width: 120px !important;
-  height: 132px !important;
+  width: 112px !important;
+  height: 92px !important;
   min-width: 0 !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -1488,9 +1488,9 @@ html.pmphud #rail #btn-ball {
   background: none !important;
   box-shadow: none !important;
   z-index: 7 !important;
-  transition: left 0.3s cubic-bezier(0.2, 1.15, 0.4, 1) !important;
+  transition: left 0.3s cubic-bezier(0.2, 1.15, 0.4, 1), width 0.3s cubic-bezier(0.2, 1.15, 0.4, 1), height 0.3s cubic-bezier(0.2, 1.15, 0.4, 1), bottom 0.3s cubic-bezier(0.2, 1.15, 0.4, 1) !important;
 }
-html.pmphud body.tc-any #rail #btn-ball { left: calc(50% - 172px) !important; }
+html.pmphud body.tc-any #rail #btn-ball { left: calc(50% - 172px) !important; bottom: 12px !important; width: 120px !important; height: 132px !important; }
 html.pmphud #rail #btn-ball.on { box-shadow: none !important; }
 html.pmphud #rail #btn-ball .pball {
   width: 44px !important;
