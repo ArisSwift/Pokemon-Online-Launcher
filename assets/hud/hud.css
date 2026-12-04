@@ -2043,6 +2043,7 @@ html.pmphud #target {
   cursor: pointer !important;
   z-index: 5 !important;
 }
+html.pmphud #target:empty { display: none !important; }
 html.pmphud #target.gone {
   translate: calc(100% + 12px) 0 !important;
   visibility: hidden !important;
