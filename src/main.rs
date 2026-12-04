@@ -80,6 +80,8 @@ static DEVTOOLS_OPENED: AtomicBool = AtomicBool::new(false);
 /// The radar is switched on once on load under `POKEM_TRACKER=1`, for testing without
 /// reaching for the key.
 static TRACKER_OPENED: AtomicBool = AtomicBool::new(false);
+/// The pricing card is switched on once on load under `POKEM_PRICING=1`, the same way.
+static PRICING_OPENED: AtomicBool = AtomicBool::new(false);
 
 /// The game's window, kept so a second launch can bring it forward. CEF owns the object,
 /// so it is only touched from a task on the UI thread; this is just a place to hold a
@@ -998,6 +1000,15 @@ const WIKI_LINKS_JS: &str = r##"
 })();
 "##;
 
+/// The pricing card's numbers, baked from the game's own tables: every species' name,
+/// catch rate, role and legendary flag, and every item the Mart prices. Included at
+/// build time, so the panel needs nothing beside the binary.
+const PRICING_DATA: &str = include_str!("../assets/pricing/data.json");
+/// The stall's arithmetic, kept out of the panel so tests/pricing.test.js can run it.
+const PRICING_MATH_JS: &str = include_str!("../assets/pricing/math.js");
+/// The pricing card itself: the stall's calculator and its rates face.
+const PRICING_OVERLAY_JS: &str = include_str!("../assets/pricing/overlay.js");
+
 /// The scanner radar, injected into the game page rather than opened as a second
 /// window. A floating window cannot go frameless on a Wayland session (CEF asks the
 /// compositor for a system title bar), and it would also lose focus to the game. A
@@ -1651,6 +1662,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     dexKey = stamp;
     research = (progress.research && progress.research.s) || {};
     console.log("PO " + JSON.stringify({ dex: { seen: seen, caught: caught } }));
+    // The card prices what the player owns: hand it the party and the box on the way past.
+    var own = body.data;
+    if ((own.party || own.box) && window.__pczSave) window.__pczSave(own.party, own.box);
     askReach();
   }
   var nativeFetch = window.fetch;
@@ -5635,6 +5649,22 @@ wrap_load_handler! {
             frame.execute_java_script(Some(&files_help), Some(&script_url), 0);
             let wiki_links = CefString::from(WIKI_LINKS_JS);
             frame.execute_java_script(Some(&wiki_links), Some(&script_url), 0);
+            // The pricing card goes in before the radar, so the scanner's save hook finds
+            // its receiver the moment it is installed: the numbers first, then the
+            // arithmetic, then the panel that uses both.
+            let pricing = CefString::from(
+                format!(
+                    "window.__pczData={PRICING_DATA};\n{PRICING_MATH_JS}\n{PRICING_OVERLAY_JS}"
+                )
+                .as_str(),
+            );
+            frame.execute_java_script(Some(&pricing), Some(&script_url), 0);
+            if std::env::var("POKEM_PRICING").is_ok()
+                && !PRICING_OPENED.swap(true, Ordering::SeqCst)
+            {
+                let on = CefString::from("window.__pczSet && window.__pczSet(1)");
+                frame.execute_java_script(Some(&on), Some(&script_url), 0);
+            }
             let radar = CefString::from(TRACKER_OVERLAY_JS);
             frame.execute_java_script(Some(&radar), Some(&script_url), 0);
             // `POKEM_DEBUG=1` also turns on the radar's own log, so the trace rows and
