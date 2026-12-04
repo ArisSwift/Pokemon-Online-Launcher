@@ -1345,6 +1345,7 @@ html.pmphud #tc-skills {
   border-bottom: 0 !important;
   border-radius: 8px 8px 0 0 !important;
   background: rgb(32 37 56 / 0.9) !important;
+  background-clip: padding-box !important;
   padding: 4px 6px 6px !important;
   gap: 4px !important;
   box-shadow: none !important;
