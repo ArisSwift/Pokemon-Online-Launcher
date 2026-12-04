@@ -1772,7 +1772,8 @@ html.pmphud #tracker {
   bottom: auto !important;
   display: none !important;
   width: 248px !important;
-  height: 132px !important;
+  height: auto !important;
+  min-height: 132px !important;
   max-width: none !important;
   margin: 0 !important;
   padding: 7px 8px 8px !important;
@@ -1876,6 +1877,10 @@ html.pmphud #tracker .tq > span em {
 }
 html.pmphud #tracker .tq > small {
   grid-area: 4 / 1 / 5 / 4 !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
   color: #f59e0b !important;
   font: 600 9px/1.35 ui-monospace, Menlo, monospace !important;
 }
@@ -1919,6 +1924,7 @@ html.pmphud #tracker .log:hover { border-color: #f59e0b !important; }
 html.pmphud #tracker.folded {
   width: 40px !important;
   height: 40px !important;
+  min-height: 0 !important;
   padding: 6px !important;
   grid-template-columns: 24px !important;
   grid-template-rows: 24px !important;
@@ -2035,7 +2041,7 @@ html.pmphud #fade { z-index: 7 !important; }
 /* the card: under the log, the same plate, their order of parts */
 html.pmphud #target {
   position: fixed !important;
-  top: 376px !important;
+  top: 399px !important;
   right: 10px !important;
   left: auto !important;
   bottom: auto !important;
@@ -2300,8 +2306,9 @@ html.pmphud #target:not(.out) .hpline {
 }
 html.pmphud #target:not(.out) :is(.kick, .types, .marks, .cue, .catch, .insight, .moline, .aura) { display: none !important; }
 
-/* the card keeps its place under the column, and rises with it */
-html.pmphud body:not(.minimap-on) #target { top: 200px !important; }
+/* the card keeps its place under the column, and rises with it. The log can grow to
+ * 155px with a three-line goal and a two-line note, so the card clears that. */
+html.pmphud body:not(.minimap-on) #target { top: 223px !important; }
 html.pmphud body:has(#tracker.folded) #target { top: 286px !important; }
 html.pmphud body:not(.minimap-on):has(#tracker.folded) #target { top: 110px !important; }
 
