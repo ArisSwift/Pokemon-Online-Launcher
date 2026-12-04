@@ -1447,7 +1447,7 @@ html.pmphud #rail::after {
   left: 50% !important;
   right: auto !important;
   top: auto !important;
-  bottom: 0 !important;
+  bottom: 8px !important;
   translate: -50% 0 !important;
   width: 112px !important;
   height: 92px !important;
@@ -1465,13 +1465,32 @@ html.pmphud #rail::after {
 }
 html.pmphud body.tc-any #rail::after { width: 372px !important; height: 156px !important; }
 
+/* with the keys out the panel is a working surface, not a hint: it goes solid, and so does
+ * the ball's while a throw or a recall is being aimed (the ball key's own `on`) */
+html.pmphud body.tc-any #rail::after,
+html.pmphud body:has(#rail #btn-ball.on) #rail::after {
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+}
+
+/* the panel is the frame, so it grows with the keys: two 40px columns, a 6px gap, 12px of
+ * air above and below. 3 rows is 156, 4 rows 202, 5 rows 248. A key only counts when it
+ * is not hidden, so the chain counts the visible ones. */
+html.pmphud body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) #rail::after {
+  height: 202px !important;
+}
+html.pmphud body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) #rail::after {
+  height: 248px !important;
+}
+
 /* the ball: the game's own sprite and name, the same size in both states */
 html.pmphud #rail #btn-ball {
   position: fixed !important;
   left: calc(50% - 56px) !important;
   right: auto !important;
   top: auto !important;
-  bottom: 0 !important;
+  bottom: 8px !important;
   translate: none !important;
   display: flex !important;
   flex-direction: column !important;
@@ -1490,7 +1509,14 @@ html.pmphud #rail #btn-ball {
   z-index: 7 !important;
   transition: left 0.3s cubic-bezier(0.2, 1.15, 0.4, 1), width 0.3s cubic-bezier(0.2, 1.15, 0.4, 1), height 0.3s cubic-bezier(0.2, 1.15, 0.4, 1), bottom 0.3s cubic-bezier(0.2, 1.15, 0.4, 1) !important;
 }
-html.pmphud body.tc-any #rail #btn-ball { left: calc(50% - 172px) !important; bottom: 12px !important; width: 120px !important; height: 132px !important; }
+html.pmphud body.tc-any #rail #btn-ball { left: calc(50% - 172px) !important; bottom: 20px !important; width: 120px !important; height: 132px !important; }
+/* a taller panel takes the ball with it, so it stays centred on the plate */
+html.pmphud body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) #rail #btn-ball {
+  bottom: 43px !important;
+}
+html.pmphud body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) #rail #btn-ball {
+  bottom: 66px !important;
+}
 html.pmphud #rail #btn-ball.on { box-shadow: none !important; }
 html.pmphud #rail #btn-ball .pball {
   width: 44px !important;
@@ -1533,9 +1559,9 @@ html.pmphud #rail #tc-orders {
   right: calc(50% - 174px) !important;
   left: auto !important;
   top: auto !important;
-  bottom: 12px !important;
+  bottom: 20px !important;
   width: 210px !important;
-  height: 132px !important;
+  height: auto !important;
   margin: 0 !important;
   padding: 0 0 0 12px !important;
   border: 0 !important;
