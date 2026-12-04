@@ -1135,10 +1135,10 @@ html.pmphud #monpanel .grades .mtline small { position: static !important; font:
  * queued and sealed classes, and the deck's slide away when nothing is out are untouched.
  */
 html.pmphud #tc {
-  /* the health bar's own transparency: a dark plate you can still see the world through */
+  /* the panel face, the same slate the hotbar and the party plate wear */
   background:
     radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
-    rgb(12 15 24 / 0.55) !important;
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
   /* flush into the right and bottom edges, the way the left panel is into its own */
   left: auto !important;
   right: 0 !important;
