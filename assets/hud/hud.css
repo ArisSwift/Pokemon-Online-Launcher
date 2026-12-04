@@ -1139,12 +1139,28 @@ html.pmphud #tc {
   background:
     radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
     rgb(12 15 24 / 0.55) !important;
-  /* the hotbar panel's frame, all the way round: 2px of indigo at .55, an 8px corner */
-  border: 2px solid rgb(98 109 180 / 0.55) !important;
-  border-radius: 8px !important;
+  /* flush into the right and bottom edges, the way the left panel is into its own */
+  left: auto !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  border: 0 !important;
+  border-top: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-left: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 16px 0 0 0 !important;
   background-clip: padding-box !important;
   box-shadow: none !important;
 }
+
+/* their rail was the strip up the right edge, and the ball and keys have left it:
+ * nothing of it is drawn any more */
+html.pmphud #rail {
+  width: 0 !important;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html.pmphud #rail::before { content: none !important; }
 
 /* ---- Dodge: a key of the panel's own kind, hairline until it is ready ---- */
 html.pmphud #tc #btn-dodge {
