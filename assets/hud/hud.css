@@ -278,6 +278,15 @@ html.pmphud #party > .mon[data-a] canvas {
   background: radial-gradient(circle at 50% 34%, #2b3147, #181b28) !important;
   z-index: 1 !important;
 }
+/* In its ball is told by the little ball or the green light on the ring, never by a grey picture. On
+ * the game's own card the name and the state word carried that; here the sprite is the whole card, so
+ * greying it only reads as a washed-out sprite (Aris, 2026-12-04: "They are faded"). A fainted one
+ * still goes grey, because that is the one state a picture should say by itself. */
+html.pmphud #party > .mon[data-a].inball canvas { filter: none !important; }
+/* The same for the 60% the game fades a whole card to while its Pokémon is in a ball: the ring has no
+ * room for a state word, so it is the little ball that says it, and the picture stays full colour.
+ * A fainted one keeps its 0.4 and its grey; a boxed one keeps its own dim. */
+html.pmphud #party > .mon[data-a].inball { opacity: 1 !important; }
 
 /* what a ring cannot hold: the name (you know your own party), their tag and their bars */
 html.pmphud #party > .mon[data-a] > :is(b, em, .bar, u) { display: none !important; }
@@ -302,10 +311,11 @@ html.pmphud #party > .mon[data-a] .lv {
   border-radius: 4px !important;
   background: #181b28 !important;
   box-shadow: none !important;
-  color: rgb(226 232 244 / 0.85) !important;
+  color: #eef2fb !important;
   font: 700 8px/1.35 ui-monospace, Menlo, monospace !important;
   letter-spacing: 0.04em !important;
   white-space: nowrap !important;
+  opacity: 1 !important;
 }
 html.pmphud #party > .mon[data-a] .lv small {
   font: inherit !important;
@@ -360,7 +370,7 @@ html.pmphud #party > .mon[data-a] kbd {
   border-radius: 50% !important;
   background: rgb(13 16 25 / 0.85) !important;
   box-shadow: 0 0 0 1px rgb(98 109 180 / 0.5) !important;
-  color: rgb(226 232 244 / 0.75) !important;
+  color: #e6ebf7 !important;
   font: 700 7px/1 ui-monospace, Menlo, monospace !important;
   z-index: 3 !important;
 }
