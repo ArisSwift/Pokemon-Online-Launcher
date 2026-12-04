@@ -88,6 +88,13 @@ html.pmphud #party > .mon.trainer::after {
   content: '' !important;
   position: absolute !important;
   inset: 2px !important;
+  /* the game's edge-pt badge also owns this pseudo and pins it to 16px; the face needs the whole plate */
+  width: auto !important;
+  height: auto !important;
+  display: block !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  animation: none !important;
   background:
     radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
     radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
