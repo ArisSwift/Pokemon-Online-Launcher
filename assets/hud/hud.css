@@ -2287,3 +2287,158 @@ html.pmphud #target:not(.out) :is(.kick, .types, .marks, .cue, .catch, .insight,
 html.pmphud body:not(.minimap-on) #target { top: 200px !important; }
 html.pmphud body:has(#tracker.folded) #target { top: 286px !important; }
 html.pmphud body:not(.minimap-on):has(#tracker.folded) #target { top: 110px !important; }
+
+/* ---- the top strip: the menu key, the clock, the place and the two switches ---- */
+/* One column: the menu key on the left, the clock beside it, the place under the clock, and the
+ * switches under that. Nothing moves; only the look changes, so the game's own layout and its
+ * --mv-x/--mv-y moved pieces keep working. */
+
+html.pmphud #rail #btn-menu {
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  box-shadow: none !important;
+  color: #eef1ff !important;
+  text-shadow: none !important;
+}
+html.pmphud #rail #btn-menu:active {
+  box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.35) !important;
+  translate: 0 1px !important;
+}
+html.pmphud #rail #btn-menu b {
+  font: 800 13px/1 var(--ds-font) !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+}
+html.pmphud #rail #btn-menu .ic { filter: none !important; }
+
+html.pmphud #game-clock {
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  box-shadow: none !important;
+  color: #e8ebff !important;
+  text-shadow: none !important;
+  align-items: center !important;
+  gap: 9px !important;
+  height: 42px !important;
+  box-sizing: border-box !important;
+  padding: 0 8px 0 12px !important;
+}
+html.pmphud #game-clock .wd {
+  font: 800 10px/1 var(--ds-font) !important;
+  letter-spacing: 0.14em !important;
+  color: #98a1cc !important;
+}
+html.pmphud #game-clock .tm {
+  font: 800 16px/1 var(--ds-font) !important;
+  letter-spacing: 0.02em !important;
+  font-variant-numeric: tabular-nums !important;
+  color: #fff !important;
+}
+html.pmphud #game-clock .dt {
+  font: 700 11px/1 var(--ds-font) !important;
+  letter-spacing: 0.04em !important;
+  color: #98a1cc !important;
+}
+html.pmphud #game-clock .pl {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  font: 700 11px/1 var(--ds-font) !important;
+  letter-spacing: 0.04em !important;
+  color: #a9b2dc !important;
+}
+html.pmphud #game-clock .pl::before {
+  content: '' !important;
+  width: 6px !important;
+  height: 6px !important;
+  border-radius: 50% !important;
+  background: #5ee08a !important;
+  box-shadow: 0 0 6px #5ee08a !important;
+}
+html.pmphud #game-clock #music-key {
+  width: 22px !important;
+  height: 22px !important;
+  margin-left: 2px !important;
+  border: 1px solid rgb(245 158 11 / 0.5) !important;
+  border-radius: 6px !important;
+  background: rgb(245 158 11 / 0.12) !important;
+  color: #f5c86b !important;
+  box-shadow: none !important;
+}
+html.pmphud #game-clock #music-key[aria-expanded='true'] {
+  background: rgb(245 158 11 / 0.24) !important;
+  color: #ffdca0 !important;
+}
+
+html.pmphud #where {
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  box-shadow: none !important;
+  color: #cfd5f5 !important;
+  text-shadow: none !important;
+  font: 700 11px/1 var(--ds-font) !important;
+  letter-spacing: 0.05em !important;
+  padding: 6px 10px !important;
+  max-width: 280px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+html.pmphud #where.on { opacity: 1 !important; }
+
+html.pmphud #menu-under .menu-sup .staff-tag {
+  border: 1px solid rgb(255 90 160 / 0.55) !important;
+  border-radius: 5px !important;
+  background: rgb(255 90 160 / 0.14) !important;
+  box-shadow: none !important;
+  color: #ffb0d2 !important;
+  font: 800 10px/1 var(--ds-font) !important;
+  letter-spacing: 0.14em !important;
+  padding: 4px 8px 3px !important;
+}
+
+html.pmphud :is(#gentle, #guards) {
+  border: 1px solid rgb(98 109 180 / 0.5) !important;
+  border-radius: 6px !important;
+  background: rgb(24 27 40 / 0.78) !important;
+  box-shadow: none !important;
+  color: #dfe4ff !important;
+  font: 700 11px/1 var(--ds-font) !important;
+  letter-spacing: 0.03em !important;
+  padding: 0 8px !important;
+  min-height: 24px !important;
+  gap: 7px !important;
+}
+html.pmphud :is(#gentle, #guards):active { translate: 0 1px !important; }
+html.pmphud :is(#gentle, #guards).off { border-color: rgb(229 83 61 / 0.55) !important; }
+html.pmphud :is(#gentle, #guards) i {
+  width: 7px !important;
+  height: 7px !important;
+  border-radius: 50% !important;
+  background: #35c46a !important;
+  box-shadow: 0 0 6px #35c46a !important;
+}
+html.pmphud :is(#gentle, #guards).off i {
+  background: #e5533d !important;
+  box-shadow: 0 0 6px #e5533d !important;
+}
+html.pmphud :is(#gentle, #guards) kbd {
+  border: 1px solid rgb(245 158 11 / 0.45) !important;
+  border-radius: 4px !important;
+  background: rgb(245 158 11 / 0.14) !important;
+  color: #f5c86b !important;
+  font: 800 9px/1 var(--ds-font) !important;
+  letter-spacing: 0.06em !important;
+  padding: 3px 4px !important;
+}
+/* the switches line up with the clock's column, not the banner stack's own inset */
+html.pmphud #hud-stack { padding-left: 9px !important; }
