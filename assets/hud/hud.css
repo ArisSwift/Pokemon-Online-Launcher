@@ -1,0 +1,2454 @@
+/* The HUD strip: our trainer card and party rings, worn over the game's own party bar.
+ *
+ * This file never removes anything. The game keeps drawing its party bar exactly as it does
+ * now: the same markup, the same click handlers, the same `--hp` it writes into every card
+ * each HUD tick. All of that is only moved and dressed, so if the game's own sheet changes
+ * underneath us the worst case is that a piece falls back to its own look, never that the
+ * bar stops working.
+ *
+ * Everything is scoped to `html.pmphud`, which the injected script adds. Take that class off
+ * and the game is exactly as it was.
+ *
+ * Geometry, in px on a 1:1 HUD (it scales with the HUD's own zoom like the rest):
+ *   ring   104 x 104, its bottom 26px above the bar's foot
+ *   plate  518 x  56, its bottom 68px above the bar's foot, left 52px in
+ *   party   62 x  62, standing on the bar's foot
+ * Six party rings and the trainer's ring fill the 544px the plate's bottom corner ends on.
+ */
+
+/* ---- the bar itself: one row, the trainer taken out of the flow ---- */
+html.pmphud #party {
+  position: fixed !important;
+  /* clear the game's left rail (Talk, Party, Chat): --lay-left-w is its measured width */
+  left: calc(var(--lay-left-w, 0px) + 8px) !important;
+  bottom: max(18px, env(safe-area-inset-bottom)) !important;
+  top: auto !important;
+  right: auto !important;
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  align-items: flex-end !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  padding: 0 0 0 112px !important;
+  background: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  translate: none !important;
+  overflow: visible !important;
+  z-index: 6 !important;
+}
+
+/* ---- the trainer's ring is the face's own border (see below), so no separate ring layer ----
+ * Their icon layout puts a slot marker on #party::before; with our strip on, the ring is
+ * drawn by the portrait, and this keeps their marker out of it.
+ */
+html.pmphud #party::before {
+  content: none !important;
+}
+
+/* ---- the plate: their trainer card, worn wide ---- */
+html.pmphud #party > .mon.trainer {
+  position: absolute !important;
+  left: 52px !important;
+  bottom: 68px !important;
+  width: 518px !important;
+  height: 56px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 13px !important;
+  margin: 0 !important;
+  padding: 0 18px 0 64px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+  translate: none !important;
+  z-index: 1 !important;
+  overflow: visible !important;
+}
+
+/* the plate's outer cut, then the panel inside it, the same two-layer trick the launcher's own cards use */
+html.pmphud #party > .mon.trainer::before {
+  content: '' !important;
+  position: absolute !important;
+  inset: 0 !important;
+  background: rgb(98 109 180 / 0.55) !important;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 26px) 100%, 14px 100%, 0 calc(100% - 14px)) !important;
+  z-index: -2 !important;
+  pointer-events: none !important;
+}
+html.pmphud #party > .mon.trainer::after {
+  content: '' !important;
+  position: absolute !important;
+  inset: 2px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 25px) 100%, 14px 100%, 0 calc(100% - 14px)) !important;
+  z-index: -1 !important;
+  pointer-events: none !important;
+}
+
+/* the trainer's own face, drawn by their bust renderer, in the ring's hole: the ring itself is
+ * this canvas's border, so the band and the hole are one element and cannot gap or alias apart.
+ * 92px of picture plus a 6px band is 104px across; it sits in the same place the ring did. */
+html.pmphud #party > .mon.trainer canvas.face {
+  display: block !important;
+  position: absolute !important;
+  left: -52px !important;
+  bottom: -42px !important;
+  top: auto !important;
+  width: 92px !important;
+  height: 92px !important;
+  box-sizing: content-box !important;
+  border: 6px solid #8ea0ff !important;
+  border-radius: 50% !important;
+  background: radial-gradient(circle at 50% 34%, #2b3147, #181b28) !important;
+  box-shadow: 0 0 0 2px rgb(24 27 40 / 0.85), 0 10px 18px -8px rgb(0 0 0 / 0.75) !important;
+  image-rendering: pixelated !important;
+  z-index: 1 !important;
+}
+
+/* their name, with our diamond where the card's own ornament would be */
+html.pmphud #party > .mon.trainer b {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+  align-self: center !important;
+  flex: none !important;
+  top: 0 !important;
+  right: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: none !important;
+  translate: none !important;
+  max-width: 150px !important;
+  margin: 0 !important;
+  font: 800 13px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.15em !important;
+  color: #e2e8f4 !important;
+  text-shadow: none !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+html.pmphud #party > .mon.trainer b::before {
+  content: '' !important;
+  flex: none !important;
+  width: 9px !important;
+  height: 9px !important;
+  margin-right: 13px !important;
+  border-radius: 2px !important;
+  background: #f59e0b !important;
+  rotate: 45deg !important;
+  box-shadow: 0 0 8px rgb(245 158 11 / 0.45) !important;
+}
+
+/* the trainer's level, as our outlined pill */
+html.pmphud #party > .mon.trainer .row {
+  position: static !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 13px !important;
+  flex: none !important;
+  margin: 0 !important;
+}
+html.pmphud #party > .mon.trainer .lv {
+  display: inline-block !important;
+  padding: 2px 5px !important;
+  border: 1px solid rgb(245 158 11 / 0.5) !important;
+  border-radius: 4px !important;
+  background: none !important;
+  box-shadow: none !important;
+  color: #f59e0b !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+  white-space: nowrap !important;
+}
+html.pmphud #party > .mon.trainer .lv small {
+  font: inherit !important;
+  margin-right: 2px !important;
+}
+
+/* the health that is already in their card, as the bar it always was, cut on both ends.
+ * The same two layers as the plate: a translucent green rim outside, the dark track
+ * inside it, so the bar carries its own edge instead of sitting bare on the face. */
+html.pmphud #party > .mon.trainer .bar {
+  display: block !important;
+  position: relative !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  height: 16px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: rgb(63 191 99 / 0.8) !important;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%) !important;
+  overflow: hidden !important;
+}
+html.pmphud #party > .mon.trainer .bar::before {
+  content: '' !important;
+  position: absolute !important;
+  inset: 2px !important;
+  background: rgb(0 0 0 / 0.5) !important;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%) !important;
+  pointer-events: none !important;
+}
+html.pmphud #party > .mon.trainer .bar i {
+  display: block !important;
+  position: absolute !important;
+  left: 2px !important;
+  top: 2px !important;
+  bottom: 2px !important;
+  height: auto !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  background: linear-gradient(90deg, #3fbf63, #63e08a) !important;
+  box-shadow: none !important;
+}
+
+/* the numbers their code already writes, riding the bar's right end */
+html.pmphud #party > .mon.trainer .hpk { display: none !important; }
+html.pmphud #party > .mon.trainer .hpn {
+  display: block !important;
+  position: absolute !important;
+  right: 26px !important;
+  top: 50% !important;
+  translate: 0 -50% !important;
+  margin: 0 !important;
+  color: #fff !important;
+  font: 800 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.06em !important;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6) !important;
+  z-index: 3 !important;
+}
+html.pmphud #party > .mon.trainer .hpn::before {
+  content: 'HP ';
+  opacity: 0.6;
+}
+
+/* ---- each party member: their card worn as a ring, its arc their own --hp ---- */
+html.pmphud #party > .mon[data-a] {
+  position: relative !important;
+  display: block !important;
+  flex: none !important;
+  align-self: flex-end !important;
+  width: 62px !important;
+  height: 62px !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  /* the arc only, the whole disc: the hole is the sprite's own round paper, drawn on top,
+   * so both edges are shape edges and come out smooth instead of gradient-stepped */
+  background: conic-gradient(var(--edge, #3fbf63) calc(var(--hp, 1) * 360deg), rgb(255 255 255 / 0.13) 0) !important;
+  box-shadow: 0 0 0 2px rgb(98 109 180 / 0.55), 0 8px 18px -8px rgb(0 0 0 / 0.9) !important;
+  transform: none !important;
+  translate: none !important;
+  overflow: visible !important;
+}
+
+html.pmphud #party > .mon[data-a].mid { --edge: #f59e0b; }
+html.pmphud #party > .mon[data-a].low { --edge: #f87171; }
+html.pmphud #party > .mon[data-a].fainted { --edge: #8a8f99; }
+html.pmphud #party > .mon[data-a].sel {
+  box-shadow: 0 0 0 2px #f59e0b, 0 0 14px -2px rgb(245 158 11 / 0.55) !important;
+}
+html.pmphud #party > .mon[data-a].steer:not(.sel) {
+  box-shadow: 0 0 0 2px #5fd4ff, 0 8px 18px -8px rgb(0 0 0 / 0.9) !important;
+}
+
+/* the picture inside the ring: their own sprite canvas, clipped round */
+html.pmphud #party > .mon[data-a] canvas {
+  position: absolute !important;
+  left: 5px !important;
+  top: 5px !important;
+  width: 52px !important;
+  height: 52px !important;
+  border-radius: 50% !important;
+  background: radial-gradient(circle at 50% 34%, #2b3147, #181b28) !important;
+  z-index: 1 !important;
+}
+/* In its ball is told by the little ball or the green light on the ring, never by a grey picture. On
+ * the game's own card the name and the state word carried that; here the sprite is the whole card, so
+ * greying it only reads as a washed-out sprite (Aris, 2026-12-04: "They are faded"). A fainted one
+ * still goes grey, because that is the one state a picture should say by itself. */
+html.pmphud #party > .mon[data-a].inball canvas { filter: none !important; }
+/* The same for the 60% the game fades a whole card to while its Pokémon is in a ball: the ring has no
+ * room for a state word, so it is the little ball that says it, and the picture stays full colour.
+ * A fainted one keeps its 0.4 and its grey; a boxed one keeps its own dim. */
+html.pmphud #party > .mon[data-a].inball { opacity: 1 !important; }
+
+/* what a ring cannot hold: the name (you know your own party), their tag and their bars */
+html.pmphud #party > .mon[data-a] > :is(b, em, .bar, u) { display: none !important; }
+html.pmphud #party > .mon[data-a] .row > :is(.hpn, .hpk) { display: none !important; }
+
+/* the level, riding under the circle */
+html.pmphud #party > .mon[data-a] .row {
+  position: absolute !important;
+  left: calc(50% + 11px) !important;
+  bottom: -7px !important;
+  top: auto !important;
+  width: max-content !important;
+  translate: -50% 0 !important;
+  display: block !important;
+  margin: 0 !important;
+  z-index: 2 !important;
+}
+html.pmphud #party > .mon[data-a] .lv {
+  display: block !important;
+  padding: 1px 5px !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 4px !important;
+  background: #181b28 !important;
+  box-shadow: none !important;
+  color: #eef2fb !important;
+  font: 700 8px/1.35 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.04em !important;
+  white-space: nowrap !important;
+  opacity: 1 !important;
+}
+html.pmphud #party > .mon[data-a] .lv small {
+  font: inherit !important;
+  opacity: 0.7 !important;
+}
+
+/* Injuries: a small mark on the ring's crown, where nothing else stands */
+html.pmphud #party > .mon[data-a] .inj {
+  position: absolute !important;
+  top: -5px !important;
+  right: auto !important;
+  left: 50% !important;
+  translate: -50% 0 !important;
+  margin: 0 !important;
+  z-index: 3 !important;
+}
+
+/* Momentum, for the builds that have it: their pips, up the ring's left inside */
+html.pmphud #party > .mon[data-a] .mo {
+  position: absolute !important;
+  left: 2px !important;
+  top: 50% !important;
+  translate: 0 -50% !important;
+  width: 5px !important;
+  height: 26px !important;
+  margin: 0 !important;
+  padding: 1px !important;
+  gap: 1px !important;
+  flex-direction: column-reverse !important;
+  border-radius: 3px !important;
+  background: rgb(13 16 25 / 0.85) !important;
+  z-index: 2 !important;
+}
+html.pmphud #party > .mon[data-a] .mo > span {
+  height: auto !important;
+  border-radius: 1px !important;
+  box-shadow: none !important;
+}
+
+/* its slot's number, and whether it is out or in its ball */
+html.pmphud #party > .mon[data-a] kbd {
+  position: absolute !important;
+  left: 1px !important;
+  top: 1px !important;
+  display: grid !important;
+  place-items: center !important;
+  min-width: 13px !important;
+  height: 13px !important;
+  margin: 0 !important;
+  padding: 0 3px !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: rgb(13 16 25 / 0.85) !important;
+  box-shadow: 0 0 0 1px rgb(98 109 180 / 0.5) !important;
+  color: #e6ebf7 !important;
+  font: 700 7px/1 ui-monospace, Menlo, monospace !important;
+  z-index: 3 !important;
+}
+html.pmphud #party > .mon[data-a] .ballstate {
+  left: 2.5px !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: -8px !important;
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: 50% !important;
+  background-color: #181b28 !important;
+  background-size: 100% 100% !important;
+  box-shadow: 0 0 0 1.5px #181b28, 0 2px 6px -1px rgb(0 0 0 / 0.8) !important;
+  z-index: 4 !important;
+}
+html.pmphud #party > .mon[data-a] .ballstate.in.ds {
+  border-radius: 50% !important;
+  background-size: 18px 18px !important;
+}
+
+/* a worn or broken ball: a small mark on the ring's right shoulder */
+html.pmphud #party > .mon[data-a] .ballmark {
+  left: auto !important;
+  right: 0 !important;
+  top: 50% !important;
+  translate: 0 -50% !important;
+  width: 12px !important;
+  height: 12px !important;
+  z-index: 3 !important;
+}
+html.pmphud #party > .mon[data-a] .ballmark svg {
+  width: 11px !important;
+  height: 11px !important;
+}
+
+/* a status condition would have no room: a corner pip, and its letters on hover */
+html.pmphud #party > .mon[data-a] .st {
+  display: block !important;
+  position: absolute !important;
+  left: auto !important;
+  right: -2px !important;
+  bottom: -2px !important;
+  width: 12px !important;
+  height: 12px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  overflow: hidden !important;
+  text-indent: -99px !important;
+  font-size: 0 !important;
+  box-shadow: 0 0 0 1.5px #181b28 !important;
+  z-index: 3 !important;
+}
+
+/* the empty sockets their own bar shows: kept, so the strip is always six wide */
+html.pmphud #party .sock {
+  display: block !important;
+  flex: none !important;
+  width: 62px !important;
+  height: 62px !important;
+  border-radius: 50% !important;
+  background: radial-gradient(circle at 50% 40%, #1b2031, #12151f 78%) !important;
+  box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.6), 0 0 0 2px rgb(98 109 180 / 0.3) !important;
+}
+
+/* ---- what stood in the strip's way ---- */
+/* the scanner's pod, up over the plate instead of on the plate */
+html.pmphud #dexradar { bottom: 214px !important; }
+/* their unit card is not in the way any more: it has its own section below and now slides
+ * in from the left, over the item shelf, instead of folding down under the strip */
+
+/* ================= the left keys: their device's buttons, our panel =================
+ * The trainer card, flat: the same slate face and fine grain as the party plate, a
+ * translucent indigo frame, and keys whose only weight is their outline. Labels are
+ * the card's small mono captions; the hotkey is one of its little outlined chips.
+ */
+html.pmphud #actions {
+  position: fixed !important;
+  left: 0 !important;
+  bottom: 0 !important;
+  top: auto !important;
+  box-sizing: border-box !important;
+  width: 112px !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 55px 6px 10px 8px !important;
+  gap: 6px !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  border-radius: 0 16px 0 0 !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, rgb(255 255 255 / 0) 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  z-index: 6 !important;
+}
+/* their spine up the edge, and the notch where it met the casing */
+html.pmphud #actions::before,
+html.pmphud #actions::after {
+  content: none !important;
+}
+
+/* the lens: one flat disc, the card's ring set inside it, no light on the glass */
+html.pmphud #actions .dv-lens {
+  display: block !important;
+  position: absolute !important;
+  top: 13px !important;
+  left: 13px !important;
+  box-sizing: border-box !important;
+  width: 30px !important;
+  height: 30px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: #626db4 !important;
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.22) !important;
+  pointer-events: none !important;
+}
+html.pmphud #actions .dv-lens::after {
+  content: '' !important;
+  position: absolute !important;
+  left: 32px !important;
+  top: 11px !important;
+  width: 5px !important;
+  height: 5px !important;
+  border-radius: 50% !important;
+  background: #f87171 !important;
+  box-shadow:
+    9px 0 0 #f59e0b, 18px 0 0 #3fbf63,
+    0 0 0 1.5px #202538, 9px 0 0 1.5px #202538, 18px 0 0 1.5px #202538 !important;
+  pointer-events: none !important;
+}
+
+/* each key: flat, the face showing through it, its outline doing the work */
+html.pmphud #actions button {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 5px !important;
+  width: 96px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  margin: 0 !important;
+  padding: 0 19px 0 7px !important;
+  border: 1px solid rgb(98 109 180 / 0.45) !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: #c9d0e2 !important;
+  box-shadow: none !important;
+  font: 700 10px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.03em !important;
+  text-transform: uppercase !important;
+  text-shadow: none !important;
+  cursor: pointer !important;
+}
+html.pmphud #actions button:hover {
+  border-color: #f59e0b !important;
+  color: #ffffff !important;
+}
+html.pmphud #actions button:active {
+  translate: 0 1px !important;
+  border-color: #f59e0b !important;
+}
+html.pmphud #actions button .lbl {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-align: left !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* the glyph alone: their little tile around it is part of the old casing */
+html.pmphud #actions .ic {
+  flex: none !important;
+  width: 15px !important;
+  height: 15px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  opacity: 0.9 !important;
+}
+html.pmphud #actions .ic::after {
+  inset: 0 !important;
+}
+
+/* the hotkey: the card's little outlined chip, no fill of its own */
+html.pmphud #actions button[data-k]::before {
+  content: attr(data-k) !important;
+  position: absolute !important;
+  top: 50% !important;
+  right: 4px !important;
+  left: auto !important;
+  bottom: auto !important;
+  translate: 0 -50% !important;
+  display: grid !important;
+  place-items: center !important;
+  min-width: 13px !important;
+  height: 13px !important;
+  padding: 0 2px !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  color: #f59e0b !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0 !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+
+/* ================= the item hotbar: six keys above the plate =================
+ * Their own hotbar (hotbar.ts): six slots, the number row when ` swaps it, Ctrl+1-6
+ * either way, drag and right-click all still theirs. It used to float over the unit
+ * card; here it is its own shelf over the plate, a step narrower than the party's
+ * rings, with the game's ` swap key in a bay at its head. Only the look and the spot
+ * change.
+ *
+ * Geometry: a 24px bay plus 6 cells of 54, the cells centred on the same 432 span the
+ * six rings take, and the shelf held 6px above the plate's roof (855px) so its frame
+ * reads all the way round. The frame is the card's rim: translucent indigo, with the
+ * face clipped to the padding box, or the face paints under the rim and dulls it.
+ */
+html.pmphud .hotbar {
+  position: fixed !important;
+  left: 260px !important;
+  bottom: 148px !important;
+  translate: none !important;
+  box-sizing: border-box !important;
+  display: grid !important;
+  grid-template-columns: 24px repeat(6, 54px) !important;
+  gap: 0 !important;
+  width: 352px !important;
+  height: 58px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, rgb(255 255 255 / 0) 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  z-index: 4 !important;
+}
+html.pmphud .hotbar[hidden] { display: none !important; }
+
+/* each cell: the face showing through, a hairline between, no fill of its own */
+html.pmphud .hotbar .hb-slot {
+  position: relative !important;
+  width: 54px !important;
+  height: 54px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-right: 1px solid #3d4463 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  display: grid !important;
+  place-items: center !important;
+  cursor: pointer !important;
+}
+html.pmphud .hotbar .hb-slot:nth-child(6) { border-right: 0 !important; border-radius: 0 6px 6px 0 !important; }
+/* the lit key is a rounded ring drawn inside the cell, never a line on the panel's own frame */
+html.pmphud .hotbar .hb-slot::before {
+  content: '' !important;
+  position: absolute !important;
+  inset: 3px !important;
+  box-sizing: border-box !important;
+  border: 1px solid rgb(245 158 11 / 0) !important;
+  border-radius: 5px !important;
+  pointer-events: none !important;
+  z-index: 2 !important;
+}
+html.pmphud .hotbar .hb-slot:hover::before { border-color: #f59e0b !important; }
+html.pmphud .hotbar .hb-slot.ready::before { border-color: #f59e0b !important; }
+html.pmphud .hotbar .hb-slot.over::before { border-color: #5fd4ff !important; }
+html.pmphud .hotbar .hb-slot.empty { background: transparent !important; }
+html.pmphud .hotbar .hb-slot.empty::after {
+  content: '' !important;
+  width: 4px !important;
+  height: 4px !important;
+  border-radius: 50% !important;
+  background: #3d4463 !important;
+}
+
+/* the item itself: their 32px sprite, doubled so it stays crisp */
+html.pmphud .hotbar .hb-ico {
+  width: 40px !important;
+  height: 40px !important;
+  margin: 0 !important;
+  opacity: 1 !important;
+}
+html.pmphud .hotbar .hb-ico img {
+  width: 100% !important;
+  height: 100% !important;
+  image-rendering: pixelated !important;
+}
+html.pmphud .hotbar .hb-slot.none .hb-ico { filter: grayscale(1) !important; opacity: 0.45 !important; }
+
+/* the key: the card's little chip, top left */
+html.pmphud .hotbar .hb-slot kbd {
+  position: absolute !important;
+  left: 4px !important;
+  top: 3px !important;
+  min-width: 12px !important;
+  height: 12px !important;
+  padding: 0 3px !important;
+  display: grid !important;
+  place-items: center !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 3px !important;
+  background: #181b28 !important;
+  color: #f59e0b !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  opacity: 1 !important;
+}
+/* a stack's count, bottom right */
+html.pmphud .hotbar .hb-slot small {
+  position: absolute !important;
+  right: 5px !important;
+  bottom: 4px !important;
+  color: #e2e8f4 !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.7) !important;
+}
+
+/* the ` key: their swap between the party and the items, in a narrow bay at the row's
+ * head. The glyph is drawn, not typed: a backtick at any size lands as a speck. */
+html.pmphud .hotbar .hb-swap {
+  display: block !important;
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+  place-items: center !important;
+  position: relative !important;
+  width: 24px !important;
+  height: 54px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-right: 1px solid #3d4463 !important;
+  border-radius: 6px 0 0 6px !important;
+  background: transparent !important;
+  font-size: 0 !important;
+  opacity: 1 !important;
+}
+/* its own little key: square, white, sat in the bay */
+html.pmphud .hotbar .hb-swap::after {
+  content: '' !important;
+  position: absolute !important;
+  left: 50% !important;
+  top: 50% !important;
+  translate: -50% -50% !important;
+  width: 18px !important;
+  height: 18px !important;
+  box-sizing: border-box !important;
+  border: 1px solid rgb(226 232 244 / 0.85) !important;
+  border-radius: 3px !important;
+  pointer-events: none !important;
+}
+html.pmphud .hotbar .hb-swap::before {
+  content: '' !important;
+  position: absolute !important;
+  left: 50% !important;
+  top: 50% !important;
+  translate: -50% -50% !important;
+  width: 2px !important;
+  height: 7px !important;
+  border-radius: 1px !important;
+  background: #e2e8f4 !important;
+  rotate: 14deg !important;
+  opacity: 0.85 !important;
+  z-index: 1 !important;
+}
+/* swapped onto the number row: the mark lights, and the frame with it */
+html.pmphud .hotbar.on .hb-swap::before { background: #f59e0b !important; opacity: 1 !important; }
+
+/* swapped onto the number row: the one gold line, no glow */
+html.pmphud .hotbar.on { box-shadow: inset 0 0 0 2px #f59e0b !important; }
+
+/* ================= the party stats card: their unit card, on the left =================
+ * Their stat chip (#monpanel, style.css "the stat chip"): the steered Pokémon's picture, name,
+ * HP, experience, the six stat tiles. It used to stand on the party bar and fold straight down
+ * into a slot, leaving its tab on the bar. Same pieces, same clicks, same data; here it is the
+ * trainer card's other half: 518 wide on the plate's span, standing over the item shelf on the
+ * left, and it slides out sideways instead of up and down. Folded, the card is wholly off the
+ * left edge and only its tab stands there.
+ *
+ * Geometry: 518 x 182, its left edge 8 and its bottom 218 (12px clear of the hotbar's 791 roof).
+ * The tab is 26 x 70 hanging off the card's top right corner, 2px tucked under its frame so the
+ * two rims read as one shape. Ten letters stack, so the tab follows its font: 5px, tightened.
+ */
+html.pmphud #monpanel {
+  position: fixed !important;
+  left: 8px !important;
+  right: auto !important;
+  bottom: 218px !important;
+  top: auto !important;
+  box-sizing: border-box !important;
+  width: 518px !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 12px 14px 13px !important;
+  grid-template-columns: 64px minmax(0, 1fr) !important;
+  gap: 7px 12px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, rgb(255 255 255 / 0) 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: 0 14px 26px -14px rgb(0 0 0 / 0.8) !important;
+  clip-path: none !important;
+  color: #e2e8f4 !important;
+  text-shadow: none !important;
+  cursor: pointer !important;
+  z-index: 4 !important;
+  translate: calc(-100% - 8px) 0 !important;
+  transition: translate 0.34s cubic-bezier(0.2, 1.25, 0.45, 1) !important;
+}
+html.pmphud #monpanel.open { translate: 0 0 !important; }
+/* the little spring their card plays as it opens: kept, but sideways, the way the card came */
+html.pmphud #monpanel.opening :is(.who, .grades) { animation: pmpcard-spring 0.28s cubic-bezier(0.2, 1.5, 0.45, 1) both !important; }
+@keyframes pmpcard-spring { from { translate: -26px 0; } }
+
+/* the tab: their "Party stats" nub, hung off the top right corner instead of cut into the top.
+ * The letters are the game's own label, set upright one over the other; it stays a tap on the
+ * card itself, so their own show-and-hide carries it. */
+html.pmphud #monpanel::before {
+  content: var(--t-party-stats, 'Party stats') !important;
+  position: absolute !important;
+  left: 100% !important;
+  top: -2px !important;
+  margin-left: -2px !important;
+  box-sizing: border-box !important;
+  width: 26px !important;
+  height: 68px !important;
+  padding: 14px 4px 5px !important;
+  display: block !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-left: 0 !important;
+  border-radius: 0 7px 7px 0 !important;
+  background: rgb(32 37 56 / 0.78) !important;
+  background-clip: padding-box !important;
+  box-shadow: 0 10px 20px -12px rgb(0 0 0 / 0.8) !important;
+  /* upright letters running down, the two words side by side: the height is what forces the
+   * break, so a longer label in another language simply takes a third column */
+  writing-mode: vertical-lr !important;
+  text-orientation: upright !important;
+  text-transform: uppercase !important;
+  white-space: normal !important;
+  text-align: center !important;
+  color: #e2e8f4 !important;
+  font: 700 6.5px/1.05 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0 !important;
+  word-spacing: 4px !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  cursor: pointer !important;
+}
+/* the chevron over the tab: out while it is away, back while it is up. Drawn, not typed. */
+html.pmphud #monpanel::after {
+  content: '' !important;
+  position: absolute !important;
+  top: 6px !important;
+  left: calc(100% + 8.5px) !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: 0 !important;
+  height: 0 !important;
+  border-top: 3.5px solid transparent !important;
+  border-bottom: 3.5px solid transparent !important;
+  border-left: 5px solid #f59e0b !important;
+  border-radius: 0 !important;
+  background: none !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  cursor: pointer !important;
+}
+html.pmphud #monpanel.open::after {
+  border-left: 0 !important;
+  border-right: 5px solid #f59e0b !important;
+}
+
+/* the picture: their sprite in the card's well */
+html.pmphud #monpanel > canvas:not([data-crew]) {
+  width: 64px !important;
+  height: 64px !important;
+  grid-row: 1 !important;
+  align-self: center !important;
+  border-radius: 6px !important;
+  background: radial-gradient(circle at 50% 40%, #1b2031, #12151f 78%) !important;
+  box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(98 109 180 / 0.35) !important;
+  image-rendering: pixelated !important;
+}
+
+/* who it is: the name with its level at its heel, the ride line out at the right of the same
+ * row, then the quiet line and the types under both */
+html.pmphud #monpanel .who {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  align-content: center !important;
+  align-items: start !important;
+  gap: 3px 10px !important;
+  min-width: 0 !important;
+  color: #e2e8f4 !important;
+}
+html.pmphud #monpanel .who .nm { grid-area: 1 / 1 !important; display: flex !important; flex-wrap: nowrap !important; align-items: center !important; gap: 0 10px !important; min-width: 0 !important; }
+html.pmphud #monpanel .who .rideline { grid-area: 1 / 2 !important; justify-self: end !important; align-self: center !important; margin: 0 !important; font: 700 8.5px/1 ui-monospace, Menlo, monospace !important; letter-spacing: 0.12em !important; text-transform: uppercase !important; color: #9aa3bd !important; }
+html.pmphud #monpanel .who .sub { grid-area: 2 / 1 / span 1 / span 2 !important; }
+html.pmphud #monpanel .who .types { grid-area: 3 / 1 / span 1 / span 2 !important; margin-top: 1px !important; }
+
+/* the name: big, spaced, with the card's amber diamond before it */
+html.pmphud #monpanel .who .nm b {
+  display: flex !important;
+  align-items: center !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  font: 800 17px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  color: #ffffff !important;
+}
+html.pmphud #monpanel .who .nm b::before {
+  content: '' !important;
+  flex: none !important;
+  width: 8px !important;
+  height: 8px !important;
+  margin-right: 11px !important;
+  border-radius: 2px !important;
+  background: #f59e0b !important;
+  rotate: 45deg !important;
+  box-shadow: 0 0 8px rgb(245 158 11 / 0.45) !important;
+}
+/* their marks after the name (gender, titan, shiny, personality) keep their colours, smaller */
+html.pmphud #monpanel .who .nm em { font: 700 9.5px/1 ui-monospace, Menlo, monospace !important; font-style: normal !important; color: #6c7690 !important; }
+html.pmphud #monpanel .who .nm em.g1 { color: #7cb8ff !important; }
+html.pmphud #monpanel .who .nm em.g2 { color: #ff8db4 !important; }
+html.pmphud #monpanel .who .nm em.shiny { color: #f59e0b !important; }
+html.pmphud #monpanel .who .nm :is(em.titan, em.strong) { font-size: 8px !important; letter-spacing: 0.1em !important; text-transform: uppercase !important; color: #f59e0b !important; }
+html.pmphud #monpanel .who .nm em.cond { padding: 2px 5px 3px !important; border-radius: 3px !important; background: #c0392b !important; color: #ffffff !important; }
+
+/* the level: the card's little outlined chip */
+html.pmphud #monpanel .who .nm .lv {
+  flex: none !important;
+  margin: 0 !important;
+  padding: 2px 5px 3px !important;
+  border: 1px solid rgb(245 158 11 / 0.5) !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: #f59e0b !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  opacity: 1 !important;
+}
+html.pmphud #monpanel .who .nm .lv small { margin-right: 2px !important; font: inherit !important; color: inherit !important; letter-spacing: inherit !important; }
+
+/* the quiet line: species, personality, ability */
+html.pmphud #monpanel .who .sub { display: flex !important; flex-wrap: wrap !important; align-items: baseline !important; gap: 0 7px !important; font: 500 11.5px/1.2 ui-monospace, Menlo, monospace !important; color: #9aa3bd !important; }
+html.pmphud #monpanel .who .sub i { font-style: normal !important; opacity: 1 !important; color: #6c7690 !important; }
+html.pmphud #monpanel .who .sub span { white-space: nowrap !important; cursor: inherit !important; }
+html.pmphud #monpanel .who .sub .pers { text-transform: capitalize !important; }
+
+/* the types: flat chips in the type's own colour, no shadow under them */
+html.pmphud #monpanel .who .types { display: flex !important; flex-wrap: wrap !important; gap: 4px !important; }
+html.pmphud #monpanel .who .type {
+  padding: 2px 6px 3px !important;
+  border: 1px solid color-mix(in srgb, var(--c) 70%, transparent) !important;
+  border-radius: 3px !important;
+  background: color-mix(in srgb, var(--c) 22%, transparent) !important;
+  color: #ffffff !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+}
+
+/* ---- the bars: the plate's own treatment, at the card's size ---- */
+html.pmphud #monpanel :is(.hpline, .xpline) {
+  grid-column: 1 / -1 !important;
+  display: grid !important;
+  grid-template-columns: 26px minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 9px !important;
+  margin: 0 !important;
+  color: #e2e8f4 !important;
+}
+html.pmphud #monpanel .hpline { margin-top: 4px !important; }
+html.pmphud #monpanel .xpline { margin-top: -1px !important; }
+html.pmphud #monpanel :is(.hpline, .xpline) > span:first-child {
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  color: #6c7690 !important;
+}
+html.pmphud #monpanel :is(.hpline, .xpline) .num { white-space: nowrap !important; font-variant-numeric: tabular-nums !important; text-align: right !important; }
+
+/* health: their bar, cut at both ends like the plate's, a green rim round a darker bed */
+html.pmphud #monpanel .hpline i.hp {
+  position: relative !important;
+  height: 15px !important;
+  border-radius: 0 !important;
+  background: color-mix(in srgb, var(--hpc, #3fbf63) 80%, transparent) !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+}
+html.pmphud #monpanel .hpline i.hp::before {
+  content: '' !important;
+  position: absolute !important;
+  inset: 2px !important;
+  background: rgb(0 0 0 / 0.5) !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) !important;
+  pointer-events: none !important;
+}
+html.pmphud #monpanel .hpline i.hp::after {
+  content: '' !important;
+  position: absolute !important;
+  left: 2px !important;
+  top: 2px !important;
+  bottom: 2px !important;
+  width: calc(var(--f, 1) * (100% - 4px)) !important;
+  background: linear-gradient(90deg, var(--hpc, #3fbf63), color-mix(in srgb, var(--hpc, #3fbf63) 72%, #ffffff)) !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) !important;
+  pointer-events: none !important;
+}
+html.pmphud #monpanel .hpline .num { font: 700 9px/1 ui-monospace, Menlo, monospace !important; letter-spacing: 0.06em !important; color: #ffffff !important; }
+html.pmphud #monpanel .hpline .num small { font: inherit !important; color: rgb(255 255 255 / 0.6) !important; }
+
+/* experience: the one thin blue line, the plate's own blue */
+html.pmphud #monpanel .xpline i.xp {
+  height: 7px !important;
+  border-radius: 1px !important;
+  background: linear-gradient(90deg, #2f6fbf 0, #5aa8f0 calc(var(--f, 0) * 100%), rgb(90 168 240 / 0.16) calc(var(--f, 0) * 100%)) !important;
+  box-shadow: none !important;
+}
+html.pmphud #monpanel .xpline .num { font: 700 8.5px/1 ui-monospace, Menlo, monospace !important; letter-spacing: 0.06em !important; color: #9aa3bd !important; }
+
+/* ---- the six stats: a grade letter, the stat's name, its value, training along the foot.
+ * Their three-across rule under 470px never comes into it on a 518px card: six, always. ---- */
+html.pmphud #monpanel dl.grades {
+  grid-column: 1 / -1 !important;
+  display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+  margin: 4px 0 0 !important;
+  padding: 0 !important;
+  text-align: left !important;
+}
+html.pmphud #monpanel .grades .st {
+  position: relative !important;
+  display: grid !important;
+  grid-template-columns: 12px minmax(0, 1fr) auto !important;
+  grid-template-rows: auto auto !important;
+  align-items: center !important;
+  justify-items: start !important;
+  gap: 1px 5px !important;
+  padding: 6px 7px 9px !important;
+  border: 1px solid #2c3347 !important;
+  border-radius: 4px !important;
+  background: rgb(255 255 255 / 0.03) !important;
+  color: #e2e8f4 !important;
+  outline: 0 !important;
+  overflow: hidden !important;
+  cursor: var(--cur-hand, pointer) !important;
+}
+html.pmphud #monpanel .grades .gr {
+  grid-area: 1 / 1 / span 2 / 2 !important;
+  justify-self: start !important;
+  align-self: center !important;
+  min-width: 0 !important;
+  height: auto !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  font: 900 13px/1 ui-monospace, Menlo, monospace !important;
+  color: var(--g) !important;
+  text-shadow: none !important;
+  animation: none !important;
+  outline: 0 !important;
+}
+/* their little mettle bar lived on the badge; the tile's own amber meter and the line under the
+ * tiles say the same thing, so nothing is hidden that cannot be read elsewhere */
+html.pmphud #monpanel .grades .gr .mt { display: none !important; }
+html.pmphud #monpanel .grades dt {
+  grid-area: 1 / 2 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  font: 700 8px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: #6c7690 !important;
+  opacity: 1 !important;
+}
+html.pmphud #monpanel .grades dd {
+  grid-area: 1 / 3 !important;
+  justify-self: end !important;
+  margin: 0 !important;
+  font: 800 12px/1 ui-monospace, Menlo, monospace !important;
+  font-variant-numeric: tabular-nums !important;
+  color: #e2e8f4 !important;
+  opacity: 1 !important;
+}
+html.pmphud #monpanel .grades .trp {
+  grid-area: 2 / 3 !important;
+  justify-self: end !important;
+  margin: 0 !important;
+  font: 700 8px/1 ui-monospace, Menlo, monospace !important;
+  color: #f59e0b !important;
+}
+html.pmphud #monpanel .grades .tr {
+  position: absolute !important;
+  left: 7px !important;
+  right: 7px !important;
+  bottom: 4px !important;
+  width: auto !important;
+  height: 2px !important;
+  margin: 0 !important;
+  border-radius: 1px !important;
+  background: linear-gradient(90deg, #f59e0b calc(var(--t, 0) * 100%), rgb(255 255 255 / 0.1) 0) !important;
+}
+/* the one being trained: gold on its rim and its name */
+html.pmphud #monpanel .grades .st.focus {
+  border-color: rgb(245 158 11 / 0.7) !important;
+  background: rgb(245 158 11 / 0.1) !important;
+  box-shadow: none !important;
+}
+html.pmphud #monpanel .grades .st.focus dt { color: #f59e0b !important; }
+/* the line saying which stat is nearest its next grade: a full row under the tiles */
+html.pmphud #monpanel .grades .mtline {
+  grid-column: 1 / -1 !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 5px 9px !important;
+  border-radius: 4px !important;
+  font: 700 10px/1.2 ui-monospace, Menlo, monospace !important;
+  color: #ffffff !important;
+}
+html.pmphud #monpanel .grades .mtline i { position: static !important; font-size: 9px !important; color: #ffffff !important; }
+html.pmphud #monpanel .grades .mtline small { position: static !important; font: 700 9px/1 ui-monospace, Menlo, monospace !important; opacity: 0.85 !important; }
+
+/* ================= the deck: Dodge and the four moves, in the card's look =================
+ * Their own 640 x 106 patch in the screen's bottom corner, kept where it is and how big it is,
+ * so nothing around it moves. Only the dressing changes: the casing becomes the plate's slate
+ * face and its indigo rim, the four moves become flat bars outlined in their own type colour
+ * with the type's own art drifting behind the words, and the cooldown is the move's colour at
+ * a lower strength rather than a black scrim, so a bar never turns grey while it recharges.
+ *
+ * Everything here is paint. Their handlers, the `--cd` they write each tick, the favourite,
+ * queued and sealed classes, and the deck's slide away when nothing is out are untouched.
+ */
+html.pmphud #tc {
+  /* the panel face, the same slate the hotbar and the party plate wear */
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  /* flush into the right and bottom edges, the way the left panel is into its own */
+  left: auto !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  border: 0 !important;
+  border-top: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-left: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 16px 0 0 0 !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+}
+
+/* their rail was the strip up the right edge, and the ball and keys have left it:
+ * nothing of it is drawn any more */
+html.pmphud #rail {
+  width: 0 !important;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html.pmphud #rail::before { content: none !important; }
+
+/* ---- Dodge: a key of the panel's own kind, hairline until it is ready ---- */
+html.pmphud #tc #btn-dodge {
+  /* the game lifts it 22px to sit on its own lip; on the plate it just centres */
+  align-self: center !important;
+  margin: 0 !important;
+  height: 64px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 3px !important;
+  padding: 0 0 20px !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 6px !important;
+  background: rgb(255 255 255 / 0.02) !important;
+  box-shadow: none !important;
+  color: #6c7690 !important;
+  overflow: hidden !important;
+}
+/* their label sits above the key by default; in the panel it reads inside, under the mark */
+html.pmphud #tc #btn-dodge > .lbl {
+  position: static !important;
+  inset: auto !important;
+  margin: 0 !important;
+  text-align: center !important;
+}
+html.pmphud #tc #btn-dodge.can,
+html.pmphud #tc #btn-dodge.ready {
+  border-color: rgb(245 158 11 / 0.7) !important;
+  background: rgb(245 158 11 / 0.07) !important;
+  color: #f59e0b !important;
+  box-shadow: 0 0 14px -3px rgb(245 158 11 / 0.4) !important;
+}
+html.pmphud #tc #btn-dodge > .ic {
+  --ic: 26px !important;
+  padding: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  opacity: 0.9 !important;
+}
+html.pmphud #tc #btn-dodge:not(.can) > .ic { opacity: 0.4 !important; }
+html.pmphud #tc #btn-dodge > .lbl {
+  font: 700 7.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.18em !important;
+  text-transform: uppercase !important;
+  color: inherit !important;
+}
+/* its cooldown: the amber line along the foot, emptying as it comes back */
+html.pmphud #tc #btn-dodge::after {
+  content: '' !important;
+  position: absolute !important;
+  inset: auto auto 0 0 !important;
+  width: 100% !important;
+  height: 2px !important;
+  background: linear-gradient(90deg, #f59e0b calc(var(--cd, 0) * 100%), rgb(255 255 255 / 0.09) 0) !important;
+  border-radius: 0 0 5px 5px !important;
+  pointer-events: none !important;
+}
+html.pmphud #tc #btn-dodge[data-k]::before {
+  content: attr(data-k) !important;
+  position: absolute !important;
+  left: 50% !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: 5px !important;
+  transform: translateX(-50%) !important;
+  min-width: 16px !important;
+  height: 14px !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 3px !important;
+  border: 1px solid currentColor !important;
+  border-radius: 2px !important;
+  background: none !important;
+  font: 700 8px/1 ui-monospace, Menlo, monospace !important;
+  opacity: 0.75 !important;
+}
+
+/* the device skins dress the deck too (the Pokedex puts a light screen behind the moves, the
+ * GBA a green one): our plate is the dress now, so their screen, its screws and its padding go */
+html.pmphud #tc-moves {
+  padding: 0 !important;
+  background: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html.pmphud #tc-moves::before {
+  content: none !important;
+}
+
+/* ---- the four moves: one flat bar each, outlined in its own type ---- */
+html.pmphud #tc-moves button {
+  position: relative !important;
+  min-width: 0 !important;
+  padding: 0 26px 0 10px !important;
+  border: 1.5px solid var(--c, #888) !important;
+  border-radius: 5px !important;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--c, #888) 44%, transparent) 0 calc(var(--cd, 0) * 100%),
+    color-mix(in srgb, var(--c, #888) 74%, transparent) calc(var(--cd, 0) * 100%)) !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: #ffffff !important;
+  text-shadow: none !important;
+  gap: 1px !important;
+}
+html.pmphud #tc-moves button:hover,
+html.pmphud #tc-moves button:active {
+  box-shadow: none !important;
+  filter: none !important;
+}
+/* the type's own effect art behind the words, quieter than theirs and fading in from the left */
+html.pmphud #tc-moves button > .ty-art {
+  opacity: 0.55 !important;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 42%) !important;
+  mask-image: linear-gradient(90deg, transparent 0%, #000 42%) !important;
+}
+html.pmphud #tc-moves b {
+  font: 700 11.5px/1.1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.09em !important;
+  text-transform: uppercase !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.7) !important;
+}
+html.pmphud #tc-moves small {
+  font: 700 8px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  color: rgb(226 232 244 / 0.7) !important;
+  opacity: 1 !important;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.7) !important;
+}
+/* the key, an amber chip on the bar's right */
+html.pmphud #tc-moves button[data-k]::before {
+  content: attr(data-k) !important;
+  position: absolute !important;
+  top: 50% !important;
+  right: 4px !important;
+  transform: translateY(-50%) !important;
+  min-width: 17px !important;
+  height: 17px !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  border: 1px solid rgb(245 158 11 / 0.5) !important;
+  border-radius: 3px !important;
+  background: rgb(8 10 18 / 0.45) !important;
+  color: #ffffff !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  opacity: 1 !important;
+}
+/* their cooldown ring goes: the bar's own fill carries the countdown now */
+html.pmphud #tc-moves button::after {
+  content: none !important;
+}
+/* the area mark keeps its corner, a small ring at the foot */
+html.pmphud #tc-moves i.area {
+  top: auto !important;
+  right: 4px !important;
+  bottom: 3px !important;
+  width: 6px !important;
+  height: 6px !important;
+  border: 1px solid rgb(255 255 255 / 0.75) !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+html.pmphud #tc-moves button.area b { padding-right: 0 !important; }
+/* the favourite keeps an amber rim, a queued one a dashed edge */
+html.pmphud #tc-moves button.fav {
+  border-color: rgb(245 158 11 / 0.85) !important;
+  box-shadow: inset 0 0 0 1px rgb(245 158 11 / 0.2) !important;
+}
+html.pmphud #tc-moves button.queued {
+  border-style: dashed !important;
+  outline: none !important;
+}
+
+/* ---- the trainer's skills: a tab on the deck's top edge, the party card's shape ---- */
+html.pmphud #tc-skills {
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-bottom: 0 !important;
+  border-radius: 8px 8px 0 0 !important;
+  background: rgb(32 37 56 / 0.9) !important;
+  background-clip: padding-box !important;
+  padding: 4px 6px 6px !important;
+  gap: 4px !important;
+  box-shadow: none !important;
+}
+html.pmphud #tc #tc-skills button {
+  height: 21px !important;
+  padding: 0 22px 0 7px !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 4px !important;
+  background: rgb(255 255 255 / 0.03) !important;
+  box-shadow: none !important;
+  color: #cbd3e6 !important;
+  font: 700 8px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.13em !important;
+  text-transform: uppercase !important;
+  filter: none !important;
+}
+html.pmphud #tc #tc-skills button.on {
+  border-color: rgb(245 158 11 / 0.6) !important;
+  background: rgb(245 158 11 / 0.07) !important;
+  box-shadow: none !important;
+}
+html.pmphud #tc #tc-skills button.cool {
+  opacity: 0.45 !important;
+  filter: none !important;
+}
+html.pmphud #tc #tc-skills .ic {
+  width: 10px !important;
+  height: 10px !important;
+  padding: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+html.pmphud #tc #tc-skills button[data-k]::before {
+  content: attr(data-k) !important;
+  position: absolute !important;
+  top: 50% !important;
+  right: 4px !important;
+  transform: translateY(-50%) !important;
+  padding: 1px 3px !important;
+  border: 1px solid rgb(245 158 11 / 0.45) !important;
+  border-radius: 2px !important;
+  background: none !important;
+  color: #f59e0b !important;
+  font: 700 7.5px/1 ui-monospace, Menlo, monospace !important;
+  opacity: 1 !important;
+}
+
+/* ---- momentum: six segments on the deck's top edge, facing the skills tab ---- */
+html.pmphud #tc-moves > .mo {
+  left: auto !important;
+  right: 10px !important;
+  bottom: calc(100% + 8px) !important;
+  width: 93px !important;
+  margin: 0 0 4px 0 !important;
+  padding: 4px 5px !important;
+  gap: 3px !important;
+  border: 1px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 4px !important;
+  background: rgb(32 37 56 / 0.92) !important;
+}
+html.pmphud #tc-moves > .mo > span {
+  height: 3px !important;
+  border-radius: 1px !important;
+  background: rgb(255 255 255 / 0.1) !important;
+  box-shadow: none !important;
+}
+html.pmphud #tc-moves > .mo > span.on {
+  background: #f59e0b !important;
+  box-shadow: 0 0 5px rgb(245 158 11 / 0.5) !important;
+}
+
+/* ================= the ball and the orders: one panel, bottom centre =================
+ * The rail keeps its own life. Only the ball and the order keys leave it, fixed into a
+ * panel drawn on the rail's own tail. The ball alone when nothing is out; the ball with
+ * the keys beside it when something is. The ball never changes size, the panel does.
+ * Their markup, handlers and `hidden` attributes stay theirs.
+ */
+html.pmphud #rail::after {
+  content: '' !important;
+  position: fixed !important;
+  left: 50% !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: 0 !important;
+  translate: -50% 0 !important;
+  width: 148px !important;
+  height: 156px !important;
+  margin: 0 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    rgb(12 15 24 / 0.55) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  z-index: 5 !important;
+  transition: width 0.3s cubic-bezier(0.2, 1.15, 0.4, 1) !important;
+  pointer-events: none !important;
+}
+html.pmphud body.tc-any #rail::after { width: 372px !important; }
+
+/* the ball: the game's own sprite and name, the same size in both states */
+html.pmphud #rail #btn-ball {
+  position: fixed !important;
+  left: calc(50% - 60px) !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: 12px !important;
+  translate: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 9px !important;
+  width: 120px !important;
+  height: 132px !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  z-index: 7 !important;
+  transition: left 0.3s cubic-bezier(0.2, 1.15, 0.4, 1) !important;
+}
+html.pmphud body.tc-any #rail #btn-ball { left: calc(50% - 172px) !important; }
+html.pmphud #rail #btn-ball.on { box-shadow: none !important; }
+html.pmphud #rail #btn-ball .pball {
+  width: 44px !important;
+  height: 44px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background-size: 44px 44px !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  image-rendering: pixelated !important;
+}
+html.pmphud #rail #btn-ball .pball:not(.ds) {
+  border: 2px solid #1c1c22 !important;
+  background: linear-gradient(#e8423a 0 44%, #1c1c22 44% 56%, #f4f4f4 56%) !important;
+}
+html.pmphud #rail #btn-ball::before { content: none !important; }
+html.pmphud #rail #btn-ball b { display: none !important; }
+html.pmphud #rail #btn-ball .bn {
+  max-width: 112px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  color: #ffffff !important;
+  font: 700 9px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase !important;
+  text-align: center !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* the order keys beside it: two columns, the same flat key the Talk and Party pair wear */
+html.pmphud #rail #tc-orders {
+  position: fixed !important;
+  right: calc(50% - 174px) !important;
+  left: auto !important;
+  top: auto !important;
+  bottom: 12px !important;
+  width: 210px !important;
+  height: 132px !important;
+  margin: 0 !important;
+  padding: 0 0 0 12px !important;
+  border: 0 !important;
+  border-left: 1px solid #3d4463 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  align-items: stretch !important;
+  justify-content: center !important;
+  align-content: center !important;
+  gap: 6px !important;
+  grid-template-columns: repeat(2, 96px) !important;
+  grid-auto-rows: 40px !important;
+  z-index: 7 !important;
+}
+html.pmphud body.tc-any #rail #tc-orders { display: grid !important; }
+html.pmphud #rail #tc-orders button[hidden] { display: none !important; }
+
+html.pmphud #rail #tc-orders button {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  width: 96px !important;
+  height: 40px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 19px 0 7px !important;
+  border: 1px solid rgb(98 109 180 / 0.45) !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #c9d0e2 !important;
+  font: 700 9.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.02em !important;
+  text-transform: uppercase !important;
+  text-shadow: none !important;
+}
+html.pmphud #rail #tc-orders button:hover {
+  border-color: #f59e0b !important;
+  color: #ffffff !important;
+}
+html.pmphud #rail #tc-orders button.on {
+  border-color: rgb(245 158 11 / 0.7) !important;
+  background: rgb(245 158 11 / 0.07) !important;
+  color: #ffffff !important;
+}
+html.pmphud #rail #tc-orders button .ic {
+  flex: none !important;
+  width: 15px !important;
+  height: 15px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  opacity: 0.9 !important;
+}
+html.pmphud #rail #tc-orders button .ic::after { inset: 0 !important; }
+html.pmphud #rail #tc-orders button .lbl {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-align: left !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+html.pmphud #rail #tc-orders button[data-k]::before {
+  content: attr(data-k) !important;
+  position: absolute !important;
+  top: 50% !important;
+  right: 4px !important;
+  left: auto !important;
+  bottom: auto !important;
+  translate: 0 -50% !important;
+  display: grid !important;
+  place-items: center !important;
+  min-width: 13px !important;
+  height: 13px !important;
+  padding: 0 2px !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  color: #f59e0b !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0 !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+
+/* ================= the corner: the bag, the map and the log =================
+ * Their own elements, their own handlers. The bag keeps the corner, the map
+ * hangs under it, the log hangs under the map, and the quest's own icon is the
+ * tab that folds the log down to one key (story.ts toggles `.folded` on a click,
+ * their Log button opens the journal instead).
+ */
+
+/* the bag: their sprite, their word, the B in our key */
+html.pmphud #quick button[data-win='bag'] {
+  position: fixed !important;
+  top: 10px !important;
+  right: 10px !important;
+  left: auto !important;
+  bottom: auto !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  width: 104px !important;
+  height: 42px !important;
+  padding: 0 7px 0 8px !important;
+  border: 1px solid rgb(98 109 180 / 0.45) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  font: 700 9.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  text-shadow: none !important;
+  z-index: 6 !important;
+}
+html.pmphud #quick button[data-win='bag']:hover { border-color: #f59e0b !important; }
+html.pmphud #quick button[data-win='bag'] .ic {
+  flex: none !important;
+  order: 1 !important;
+  width: 18px !important;
+  height: 18px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  --ic: 18px;
+}
+html.pmphud #quick button[data-win='bag'] .ic::after { inset: 0 !important; }
+html.pmphud #quick button[data-win='bag'] .lbl {
+  flex: 1 1 auto !important;
+  order: 2 !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-align: left !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+html.pmphud #quick button[data-win='bag'][data-k]::before {
+  content: attr(data-k) !important;
+  position: static !important;
+  order: 3 !important;
+  inset: auto !important;
+  display: grid !important;
+  place-items: center !important;
+  min-width: 13px !important;
+  height: 13px !important;
+  padding: 0 3px !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  color: #f59e0b !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0 !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+
+/* the map: their canvas, wide in our frame, the place's name on its foot */
+html.pmphud #minimap {
+  position: fixed !important;
+  top: 60px !important;
+  right: 10px !important;
+  left: auto !important;
+  bottom: auto !important;
+  width: 248px !important;
+  height: 168px !important;
+  padding: 4px !important;
+  margin: 0 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  z-index: 5 !important;
+}
+html.pmphud #minimap[hidden] { display: none !important; }
+html.pmphud #minimap canvas {
+  position: absolute !important;
+  top: 4px !important;
+  left: 4px !important;
+  width: calc(100% - 8px) !important;
+  height: calc(100% - 8px) !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  outline: 0 !important;
+  object-fit: cover !important;
+  image-rendering: pixelated !important;
+}
+html.pmphud #minimap .mm-name {
+  position: absolute !important;
+  left: 50% !important;
+  bottom: 9px !important;
+  translate: -50% 0 !important;
+  max-width: calc(100% - 20px) !important;
+  padding: 4px 11px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 5px !important;
+  background: radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  color: #ffffff !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.13em !important;
+  text-transform: uppercase !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+}
+
+/* the log: under the map, same width, the header's hairline a real border */
+html.pmphud #tracker {
+  position: fixed !important;
+  top: 236px !important;
+  right: 10px !important;
+  left: auto !important;
+  bottom: auto !important;
+  display: none !important;
+  width: 248px !important;
+  height: 132px !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 7px 8px 8px !important;
+  grid-template-columns: 24px minmax(0, 1fr) auto !important;
+  grid-template-rows: 24px auto minmax(0, 1fr) auto auto !important;
+  column-gap: 7px !important;
+  row-gap: 4px !important;
+  align-items: start !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  text-shadow: none !important;
+  cursor: pointer !important;
+  z-index: 5 !important;
+  transition: width 0.24s cubic-bezier(0.2, 1.1, 0.4, 1), height 0.24s cubic-bezier(0.2, 1.1, 0.4, 1), padding 0.24s cubic-bezier(0.2, 1.1, 0.4, 1) !important;
+}
+html.pmphud #tracker.on { display: grid !important; }
+html.pmphud body:not(.minimap-on) #tracker { top: 60px !important; }
+
+/* the icon: the tab that folds it, a key in the header's left corner */
+html.pmphud #tracker .tab {
+  grid-area: 1 / 1 / 2 / 2 !important;
+  display: grid !important;
+  place-items: center !important;
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 1px solid rgb(98 109 180 / 0.45) !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html.pmphud #tracker .tab .ic {
+  flex: none !important;
+  width: 16px !important;
+  height: 16px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  --ic: 16px;
+}
+html.pmphud #tracker .tab .ic::after { inset: 0 !important; }
+
+/* the word and the hairline, in the header's middle cell */
+html.pmphud #tracker::before {
+  content: 'LOG' !important;
+  grid-area: 1 / 2 / 2 / 3 !important;
+  justify-self: start !important;
+  align-self: center !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.16em !important;
+  color: #f59e0b !important;
+  white-space: nowrap !important;
+}
+html.pmphud #tracker::after {
+  content: '' !important;
+  grid-area: 1 / 2 / 2 / 3 !important;
+  align-self: center !important;
+  height: 0 !important;
+  margin-left: 30px !important;
+  border-top: 1px solid #3d4463 !important;
+}
+
+/* the quest's own words, their own order */
+html.pmphud #tracker .tq { display: contents !important; color: inherit !important; }
+html.pmphud #tracker b {
+  grid-area: 2 / 1 / 3 / 4 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  color: #ffffff !important;
+  font: 700 11px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.02em !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+html.pmphud #tracker b::before { content: none !important; }
+html.pmphud #tracker .tq > span {
+  grid-area: 3 / 1 / 4 / 4 !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 3 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  color: rgb(255 255 255 / 0.7) !important;
+  font: 400 9.5px/1.45 ui-monospace, Menlo, monospace !important;
+}
+html.pmphud #tracker .tq > span em {
+  color: #f59e0b !important;
+  font-style: normal !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+}
+html.pmphud #tracker .tq > small {
+  grid-area: 4 / 1 / 5 / 4 !important;
+  color: #f59e0b !important;
+  font: 600 9px/1.35 ui-monospace, Menlo, monospace !important;
+}
+html.pmphud #tracker kbd {
+  grid-area: 1 / 3 / 2 / 4 !important;
+  position: static !important;
+  display: grid !important;
+  place-items: center !important;
+  align-self: center !important;
+  min-width: 13px !important;
+  height: 13px !important;
+  padding: 0 3px !important;
+  margin: 0 !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  color: #f59e0b !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+}
+html.pmphud #tracker .log {
+  grid-area: 5 / 1 / 6 / 4 !important;
+  justify-self: end !important;
+  height: 21px !important;
+  padding: 0 10px !important;
+  margin: 0 !important;
+  border: 1px solid rgb(98 109 180 / 0.45) !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase !important;
+  text-shadow: none !important;
+}
+html.pmphud #tracker .log:hover { border-color: #f59e0b !important; }
+
+/* folded: the panel is the tab alone, a key under the map's corner */
+html.pmphud #tracker.folded {
+  width: 40px !important;
+  height: 40px !important;
+  padding: 6px !important;
+  grid-template-columns: 24px !important;
+  grid-template-rows: 24px !important;
+  column-gap: 0 !important;
+  row-gap: 0 !important;
+}
+html.pmphud #tracker.folded::before,
+html.pmphud #tracker.folded::after { content: none !important; }
+html.pmphud #tracker.folded .tq { display: none !important; }
+html.pmphud #tracker.folded > .tab { display: grid !important; grid-area: 1 / 1 / 2 / 2 !important; }
+
+/* ================= the place banner and the target card =================
+ * The banner is their #discovery: a kicker, a name and one line. The card is
+ * their #target: kicker, sprite, name and level, type, marks, the HP bar the
+ * party window wears, then ability and potential. Their handlers, our plate.
+ */
+
+/* the banner: centred where it lands, their three lines only */
+html.pmphud #discovery {
+  position: fixed !important;
+  left: 50% !important;
+  top: 96px !important;
+  width: min(420px, calc(100vw - 32px)) !important;
+  padding: 9px 18px 10px !important;
+  margin: 0 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  text-align: center !important;
+  text-shadow: none !important;
+  opacity: 0 !important;
+  transform: translate(-50%, -12px) !important;
+  transition: opacity 0.5s, transform 0.5s cubic-bezier(0.2, 1, 0.3, 1) !important;
+  pointer-events: none !important;
+  z-index: 5 !important;
+}
+html.pmphud #discovery.on { opacity: 1 !important; transform: translate(-50%, 0) !important; }
+html.pmphud #discovery small {
+  display: block !important;
+  font: 700 8.5px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.2em !important;
+  text-transform: uppercase !important;
+  color: #f59e0b !important;
+}
+html.pmphud #discovery b {
+  display: block !important;
+  margin: 3px 0 !important;
+  font: 700 15px/1.15 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  color: #ffffff !important;
+}
+html.pmphud #discovery p {
+  margin: 0 !important;
+  font: 400 9.5px/1.4 ui-monospace, Menlo, monospace !important;
+  color: rgb(255 255 255 / 0.7) !important;
+}
+html.pmphud #discovery.quest { border-color: #c8962c !important; }
+html.pmphud #discovery.quest b::before,
+html.pmphud #discovery.quest b::after { content: '✦' !important; margin: 0 0.45em !important; color: #e0a83a !important; }
+
+/* the place's own name, the same plate and the same purpose as a discovery */
+html.pmphud #sign {
+  position: fixed !important;
+  left: 50% !important;
+  top: 96px !important;
+  max-width: min(420px, calc(100vw - 32px)) !important;
+  padding: 9px 18px 10px !important;
+  margin: 0 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  text-align: center !important;
+  text-shadow: none !important;
+  font: 700 15px/1.15 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  transform: translate(-50%, -140px) !important;
+  transition: transform 0.35s cubic-bezier(0.2, 1, 0.3, 1) !important;
+  pointer-events: none !important;
+  z-index: 5 !important;
+}
+html.pmphud #sign.on { transform: translate(-50%, 0) !important; }
+html.pmphud #sign::before {
+  content: 'Location' !important;
+  display: block !important;
+  margin-bottom: 3px !important;
+  font: 700 8.5px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.2em !important;
+  color: #f59e0b !important;
+}
+html.pmphud #sign small {
+  display: block !important;
+  margin-top: 4px !important;
+  font: 400 9.5px/1.4 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  color: rgb(255 255 255 / 0.7) !important;
+}
+
+/* the black between scenes covers the corner too, as it covers the rest of the HUD */
+html.pmphud #fade { z-index: 7 !important; }
+
+/* the card: under the log, the same plate, their order of parts */
+html.pmphud #target {
+  position: fixed !important;
+  top: 376px !important;
+  right: 10px !important;
+  left: auto !important;
+  bottom: auto !important;
+  display: grid !important;
+  width: 248px !important;
+  padding: 9px 10px 10px !important;
+  grid-template-columns: 56px minmax(0, 1fr) !important;
+  align-items: start !important;
+  gap: 5px 9px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  font: 400 10px/1.4 ui-monospace, Menlo, monospace !important;
+  text-shadow: none !important;
+  transform: none !important;
+  translate: none !important;
+  cursor: pointer !important;
+  z-index: 5 !important;
+}
+html.pmphud #target:empty,
+html.pmphud #target:not(:has(.led)) { display: none !important; }
+html.pmphud #target.gone {
+  translate: calc(100% + 12px) 0 !important;
+  visibility: hidden !important;
+  transition: translate 0.16s ease-in, visibility 0s 0.16s !important;
+}
+html.pmphud #target.stowed {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: auto !important;
+  padding: 6px 10px !important;
+}
+html.pmphud #target.stowed .led { position: static !important; }
+html.pmphud #target.stowed .slotlbl {
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.7) !important;
+}
+
+/* the light and the word in the corner */
+html.pmphud #target .led {
+  position: absolute !important;
+  right: 8px !important;
+  top: 8px !important;
+  width: 7px !important;
+  height: 7px !important;
+  border-radius: 50% !important;
+  background: #4ade80 !important;
+  box-shadow: none !important;
+}
+html.pmphud #target .kick {
+  position: absolute !important;
+  right: 26px !important;
+  top: 8px !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.55) !important;
+}
+html.pmphud #target canvas {
+  grid-row: span 2 !important;
+  width: 56px !important;
+  height: 56px !important;
+  border-radius: 6px !important;
+  background: rgb(255 255 255 / 0.04) !important;
+  box-shadow: none !important;
+}
+
+/* its name, its level, its type, its marks */
+html.pmphud #target .who { min-width: 0 !important; display: block !important; }
+html.pmphud #target .who b {
+  display: inline !important;
+  min-width: 0 !important;
+  padding-right: 0 !important;
+  font: 700 12.5px/1.1 ui-monospace, Menlo, monospace !important;
+  color: #ffffff !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+html.pmphud #target .lv {
+  display: inline !important;
+  margin-left: 6px !important;
+  font: 700 9px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.08em !important;
+  color: rgb(255 255 255 / 0.55) !important;
+}
+html.pmphud #target .lv.unk { opacity: 0.8 !important; }
+html.pmphud #target .lv.over { color: #ff6a5a !important; }
+html.pmphud #target .types {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 4px !important;
+  margin-top: 4px !important;
+}
+html.pmphud #target .type {
+  padding: 3px 6px !important;
+  border: 1px solid color-mix(in srgb, var(--c, #f2703c) 70%, transparent) !important;
+  border-radius: 4px !important;
+  background: color-mix(in srgb, var(--c, #f2703c) 12%, transparent) !important;
+  color: var(--c, #f2703c) !important;
+  font: 700 7.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+}
+html.pmphud #target .marks {
+  display: flex !important;
+  align-items: baseline !important;
+  gap: 7px !important;
+  margin-top: 3px !important;
+  font: 400 9.5px/1.2 ui-monospace, Menlo, monospace !important;
+  color: rgb(255 255 255 / 0.7) !important;
+}
+html.pmphud #target .marks .cond { font-style: normal !important; color: #ff8a4c !important; }
+html.pmphud #target .marks .temper { font: inherit !important; color: rgb(255 255 255 / 0.7) !important; }
+
+/* the bar the party window wears: angled ends, a dark bed, the green fill */
+html.pmphud #target .hpline {
+  grid-column: 1 / -1 !important;
+  display: grid !important;
+  grid-template-columns: 20px minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 7px !important;
+  margin: 0 !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.6) !important;
+}
+html.pmphud #target .hpline i.hp {
+  position: relative !important;
+  display: block !important;
+  height: 15px !important;
+  border-radius: 0 !important;
+  background: color-mix(in srgb, #3fbf63 80%, transparent) !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+}
+html.pmphud #target .hpline i.hp::before {
+  content: '' !important;
+  position: absolute !important;
+  inset: 2px !important;
+  background: rgb(0 0 0 / 0.5) !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) !important;
+  pointer-events: none !important;
+}
+html.pmphud #target .hpline i.hp::after {
+  content: '' !important;
+  position: absolute !important;
+  left: 2px !important;
+  top: 2px !important;
+  bottom: 2px !important;
+  width: calc(var(--f, 1) * (100% - 4px)) !important;
+  background: linear-gradient(90deg, #3fbf63, color-mix(in srgb, #3fbf63 72%, #ffffff)) !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) !important;
+  pointer-events: none !important;
+}
+html.pmphud #target .hpline .pct {
+  font: 700 9px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.06em !important;
+  color: #ffffff !important;
+}
+
+/* ability and potential, the two readings */
+html.pmphud #target dl.insight {
+  grid-column: 1 / -1 !important;
+  display: grid !important;
+  grid-template-columns: 56px minmax(0, 1fr) !important;
+  gap: 3px 8px !important;
+  margin: 1px 0 0 !important;
+  font: 400 9.5px/1.35 ui-monospace, Menlo, monospace !important;
+}
+html.pmphud #target dl.insight dt {
+  font: 700 8.5px/1.35 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.6) !important;
+}
+html.pmphud #target dl.insight dd {
+  margin: 0 !important;
+  font: 700 9.5px/1.35 ui-monospace, Menlo, monospace !important;
+  color: #ffffff !important;
+}
+html.pmphud #target dl.insight dd.unk { color: rgb(255 255 255 / 0.7) !important; }
+html.pmphud #target dl.insight .gr { color: var(--g, #f59e0b) !important; }
+
+/* the rest of its lines, only when the game has them */
+html.pmphud #target .moline {
+  grid-column: 1 / -1 !important;
+  display: grid !important;
+  grid-template-columns: 56px minmax(0, 1fr) !important;
+  align-items: center !important;
+  gap: 8px !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.6) !important;
+}
+html.pmphud #target .cue {
+  grid-column: 1 / -1 !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: #f59e0b !important;
+}
+html.pmphud #target .aura {
+  grid-column: 1 / -1 !important;
+  font: 400 9.5px/1.35 ui-monospace, Menlo, monospace !important;
+  color: #ff8a4c !important;
+}
+html.pmphud #target .aura.closed { color: rgb(255 255 255 / 0.55) !important; }
+html.pmphud #target .catch {
+  grid-column: 1 / -1 !important;
+  font: 600 9px/1.3 ui-monospace, Menlo, monospace !important;
+  color: #f59e0b !important;
+}
+
+/* the put-away key, their ⏏ */
+html.pmphud #target .stow {
+  position: absolute !important;
+  right: 4px !important;
+  bottom: 4px !important;
+  width: 20px !important;
+  height: 18px !important;
+  padding: 0 !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: #f59e0b !important;
+  font: 700 9px/1 ui-monospace, Menlo, monospace !important;
+  box-shadow: none !important;
+}
+
+/* the tight chip: the sprite, the name, the level, the bar */
+html.pmphud #target:not(.out) {
+  width: 176px !important;
+  padding: 7px 9px !important;
+  grid-template-columns: 36px minmax(0, 1fr) !important;
+  gap: 4px 8px !important;
+}
+html.pmphud #target:not(.out) canvas { width: 36px !important; height: 36px !important; grid-row: span 2 !important; }
+html.pmphud #target:not(.out) .who {
+  display: flex !important;
+  align-items: baseline !important;
+  flex-wrap: nowrap !important;
+  gap: 6px !important;
+}
+html.pmphud #target:not(.out) .lv { white-space: nowrap !important; }
+html.pmphud #target:not(.out) .stow { display: none !important; }
+html.pmphud #target:not(.out) .hpline {
+  grid-column: 2 !important;
+  grid-template-columns: 0 minmax(0, 1fr) auto !important;
+  font-size: 0 !important;
+}
+html.pmphud #target:not(.out) :is(.kick, .types, .marks, .cue, .catch, .insight, .moline, .aura) { display: none !important; }
+
+/* the card keeps its place under the column, and rises with it */
+html.pmphud body:not(.minimap-on) #target { top: 200px !important; }
+html.pmphud body:has(#tracker.folded) #target { top: 286px !important; }
+html.pmphud body:not(.minimap-on):has(#tracker.folded) #target { top: 110px !important; }
+
+/* ---- the top strip: the menu key, the clock, the place and the two switches ---- */
+/* One column: the menu key on the left, the clock beside it, the place under the clock, and the
+ * switches under that. Nothing moves; only the look changes, so the game's own layout and its
+ * --mv-x/--mv-y moved pieces keep working. */
+
+html.pmphud #rail #btn-menu {
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  box-shadow: none !important;
+  color: #eef1ff !important;
+  text-shadow: none !important;
+}
+html.pmphud #rail #btn-menu:active {
+  box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.35) !important;
+  translate: 0 1px !important;
+}
+html.pmphud #rail #btn-menu b {
+  font: 800 13px/1 var(--ds-font) !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+}
+html.pmphud #rail #btn-menu .ic { filter: none !important; }
+
+html.pmphud #game-clock {
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  box-shadow: none !important;
+  color: #e8ebff !important;
+  text-shadow: none !important;
+  align-items: center !important;
+  gap: 9px !important;
+  height: 42px !important;
+  box-sizing: border-box !important;
+  padding: 0 8px 0 12px !important;
+}
+html.pmphud #game-clock .wd {
+  font: 800 10px/1 var(--ds-font) !important;
+  letter-spacing: 0.14em !important;
+  color: #98a1cc !important;
+}
+html.pmphud #game-clock .tm {
+  font: 800 16px/1 var(--ds-font) !important;
+  letter-spacing: 0.02em !important;
+  font-variant-numeric: tabular-nums !important;
+  color: #fff !important;
+}
+html.pmphud #game-clock .dt {
+  font: 700 11px/1 var(--ds-font) !important;
+  letter-spacing: 0.04em !important;
+  color: #98a1cc !important;
+}
+html.pmphud #game-clock .pl {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  font: 700 11px/1 var(--ds-font) !important;
+  letter-spacing: 0.04em !important;
+  color: #a9b2dc !important;
+}
+html.pmphud #game-clock .pl::before {
+  content: '' !important;
+  width: 6px !important;
+  height: 6px !important;
+  border-radius: 50% !important;
+  background: #5ee08a !important;
+  box-shadow: 0 0 6px #5ee08a !important;
+}
+html.pmphud #game-clock #music-key {
+  width: 22px !important;
+  height: 22px !important;
+  margin-left: 2px !important;
+  border: 1px solid rgb(245 158 11 / 0.5) !important;
+  border-radius: 6px !important;
+  background: rgb(245 158 11 / 0.12) !important;
+  color: #f5c86b !important;
+  box-shadow: none !important;
+}
+html.pmphud #game-clock #music-key[aria-expanded='true'] {
+  background: rgb(245 158 11 / 0.24) !important;
+  color: #ffdca0 !important;
+}
+
+html.pmphud #where {
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  box-shadow: none !important;
+  color: #cfd5f5 !important;
+  text-shadow: none !important;
+  font: 700 11px/1 var(--ds-font) !important;
+  letter-spacing: 0.05em !important;
+  padding: 6px 10px !important;
+  max-width: 280px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+html.pmphud #where.on { opacity: 1 !important; }
+
+html.pmphud #menu-under .menu-sup .staff-tag {
+  border: 1px solid rgb(255 90 160 / 0.55) !important;
+  border-radius: 5px !important;
+  background: rgb(255 90 160 / 0.14) !important;
+  box-shadow: none !important;
+  color: #ffb0d2 !important;
+  font: 800 10px/1 var(--ds-font) !important;
+  letter-spacing: 0.14em !important;
+  padding: 4px 8px 3px !important;
+}
+
+html.pmphud :is(#gentle, #guards) {
+  border: 1px solid rgb(98 109 180 / 0.5) !important;
+  border-radius: 6px !important;
+  background: rgb(24 27 40 / 0.78) !important;
+  box-shadow: none !important;
+  color: #dfe4ff !important;
+  font: 700 11px/1 var(--ds-font) !important;
+  letter-spacing: 0.03em !important;
+  padding: 0 8px !important;
+  min-height: 24px !important;
+  gap: 7px !important;
+}
+html.pmphud :is(#gentle, #guards):active { translate: 0 1px !important; }
+html.pmphud :is(#gentle, #guards).off { border-color: rgb(229 83 61 / 0.55) !important; }
+html.pmphud :is(#gentle, #guards) i {
+  width: 7px !important;
+  height: 7px !important;
+  border-radius: 50% !important;
+  background: #35c46a !important;
+  box-shadow: 0 0 6px #35c46a !important;
+}
+html.pmphud :is(#gentle, #guards).off i {
+  background: #e5533d !important;
+  box-shadow: 0 0 6px #e5533d !important;
+}
+html.pmphud :is(#gentle, #guards) kbd {
+  border: 1px solid rgb(245 158 11 / 0.45) !important;
+  border-radius: 4px !important;
+  background: rgb(245 158 11 / 0.14) !important;
+  color: #f5c86b !important;
+  font: 800 9px/1 var(--ds-font) !important;
+  letter-spacing: 0.06em !important;
+  padding: 3px 4px !important;
+}
+/* the switches line up with the clock's column, not the banner stack's own inset */
+html.pmphud #hud-stack { padding-left: 9px !important; }

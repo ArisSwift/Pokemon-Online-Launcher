@@ -1009,6 +1009,13 @@ const PRICING_MATH_JS: &str = include_str!("../assets/pricing/math.js");
 /// The pricing card itself: the stall's calculator and its rates face.
 const PRICING_OVERLAY_JS: &str = include_str!("../assets/pricing/overlay.js");
 
+/// The HUD strip: our trainer card and party rings, worn over the game's own party bar. A
+/// stylesheet, not a rebuilt screen. Their markup, their click handlers and the `--hp` their
+/// HUD writes into every card stay exactly as they are; the sheet only moves and dresses
+/// them, so a change on their side degrades to their own look rather than a dead bar. The
+/// `html.pmphud` class it runs under is the whole switch: take it off and nothing changed.
+const HUD_CSS: &str = include_str!("../assets/hud/hud.css");
+
 /// The scanner radar, injected into the game page rather than opened as a second
 /// window. A floating window cannot go frameless on a Wayland session (CEF asks the
 /// compositor for a system title bar), and it would also lose focus to the game. A
@@ -5667,6 +5674,21 @@ wrap_load_handler! {
             }
             let radar = CefString::from(TRACKER_OVERLAY_JS);
             frame.execute_java_script(Some(&radar), Some(&script_url), 0);
+            // The strip goes in last: it only dresses what is already on the page, so it gains
+            // nothing from being first, and being later means it still wins against their sheet
+            // if that one arrives after this. `{:?}` hands the stylesheet over as one JS string,
+            // which is why the file is kept plain ASCII.
+            let hud = CefString::from(
+                format!(
+                    "(function(){{var s=document.getElementById('pmphud-css');\
+                     if(!s){{s=document.createElement('style');s.id='pmphud-css';\
+                     document.head.appendChild(s);}}s.textContent={:?};\
+                     document.documentElement.classList.add('pmphud');}})();",
+                    HUD_CSS
+                )
+                .as_str(),
+            );
+            frame.execute_java_script(Some(&hud), Some(&script_url), 0);
             // `POKEM_DEBUG=1` also turns on the radar's own log, so the trace rows and
             // every change of what is drawn land in the same stream as presence.
             if debug_echo() {
