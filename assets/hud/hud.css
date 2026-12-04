@@ -276,9 +276,10 @@ html.pmphud #party > .mon[data-a] .row > :is(.hpn, .hpk) { display: none !import
 /* the level, riding under the circle */
 html.pmphud #party > .mon[data-a] .row {
   position: absolute !important;
-  left: 50% !important;
+  left: calc(50% + 11px) !important;
   bottom: -7px !important;
   top: auto !important;
+  width: max-content !important;
   translate: -50% 0 !important;
   display: block !important;
   margin: 0 !important;
@@ -354,18 +355,21 @@ html.pmphud #party > .mon[data-a] kbd {
   z-index: 3 !important;
 }
 html.pmphud #party > .mon[data-a] .ballstate {
-  left: auto !important;
-  right: -2px !important;
-  top: -2px !important;
-  width: 12px !important;
-  height: 12px !important;
+  left: 2.5px !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: -8px !important;
+  width: 18px !important;
+  height: 18px !important;
   border-radius: 50% !important;
+  background-color: #181b28 !important;
   background-size: 100% 100% !important;
-  z-index: 3 !important;
+  box-shadow: 0 0 0 1.5px #181b28, 0 2px 6px -1px rgb(0 0 0 / 0.8) !important;
+  z-index: 4 !important;
 }
 html.pmphud #party > .mon[data-a] .ballstate.in.ds {
-  border-radius: 0 !important;
-  background-size: 12px 12px !important;
+  border-radius: 50% !important;
+  background-size: 18px 18px !important;
 }
 
 /* a worn or broken ball: a small mark on the ring's right shoulder */
