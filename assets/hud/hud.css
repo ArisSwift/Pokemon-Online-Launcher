@@ -1610,3 +1610,311 @@ html.pmphud #rail #tc-orders button[data-k]::before {
   opacity: 1 !important;
   pointer-events: none !important;
 }
+
+/* ================= the corner: the bag, the map and the log =================
+ * Their own elements, their own handlers. The bag keeps the corner, the map
+ * hangs under it, the log hangs under the map, and the quest's own icon is the
+ * tab that folds the log down to one key (story.ts toggles `.folded` on a click,
+ * their Log button opens the journal instead).
+ */
+
+/* the bag: their sprite, their word, the B in our key */
+html.pmphud #quick button[data-win='bag'] {
+  position: fixed !important;
+  top: 10px !important;
+  right: 10px !important;
+  left: auto !important;
+  bottom: auto !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  width: 104px !important;
+  height: 42px !important;
+  padding: 0 7px 0 8px !important;
+  border: 1px solid rgb(98 109 180 / 0.45) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  font: 700 9.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  text-shadow: none !important;
+  z-index: 6 !important;
+}
+html.pmphud #quick button[data-win='bag']:hover { border-color: #f59e0b !important; }
+html.pmphud #quick button[data-win='bag'] .ic {
+  flex: none !important;
+  order: 1 !important;
+  width: 18px !important;
+  height: 18px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  --ic: 18px;
+}
+html.pmphud #quick button[data-win='bag'] .ic::after { inset: 0 !important; }
+html.pmphud #quick button[data-win='bag'] .lbl {
+  flex: 1 1 auto !important;
+  order: 2 !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-align: left !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+html.pmphud #quick button[data-win='bag'][data-k]::before {
+  content: attr(data-k) !important;
+  position: static !important;
+  order: 3 !important;
+  inset: auto !important;
+  display: grid !important;
+  place-items: center !important;
+  min-width: 13px !important;
+  height: 13px !important;
+  padding: 0 3px !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  color: #f59e0b !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0 !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+
+/* the map: their canvas, wide in our frame, the place's name on its foot */
+html.pmphud #minimap {
+  position: fixed !important;
+  top: 60px !important;
+  right: 10px !important;
+  left: auto !important;
+  bottom: auto !important;
+  width: 248px !important;
+  height: 168px !important;
+  padding: 4px !important;
+  margin: 0 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  z-index: 5 !important;
+}
+html.pmphud #minimap[hidden] { display: none !important; }
+html.pmphud #minimap canvas {
+  position: absolute !important;
+  top: 4px !important;
+  left: 4px !important;
+  width: calc(100% - 8px) !important;
+  height: calc(100% - 8px) !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  outline: 0 !important;
+  object-fit: cover !important;
+  image-rendering: pixelated !important;
+}
+html.pmphud #minimap .mm-name {
+  position: absolute !important;
+  left: 50% !important;
+  bottom: 9px !important;
+  translate: -50% 0 !important;
+  max-width: calc(100% - 20px) !important;
+  padding: 4px 11px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 5px !important;
+  background: radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  color: #ffffff !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.13em !important;
+  text-transform: uppercase !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+}
+
+/* the log: under the map, same width, the header's hairline a real border */
+html.pmphud #tracker {
+  position: fixed !important;
+  top: 236px !important;
+  right: 10px !important;
+  left: auto !important;
+  bottom: auto !important;
+  display: none !important;
+  width: 248px !important;
+  height: 132px !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 7px 8px 8px !important;
+  grid-template-columns: 24px minmax(0, 1fr) auto !important;
+  grid-template-rows: 24px auto minmax(0, 1fr) auto auto !important;
+  column-gap: 7px !important;
+  row-gap: 4px !important;
+  align-items: start !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  text-shadow: none !important;
+  cursor: pointer !important;
+  z-index: 5 !important;
+  transition: width 0.24s cubic-bezier(0.2, 1.1, 0.4, 1), height 0.24s cubic-bezier(0.2, 1.1, 0.4, 1), padding 0.24s cubic-bezier(0.2, 1.1, 0.4, 1) !important;
+}
+html.pmphud #tracker.on { display: grid !important; }
+html.pmphud body:not(.minimap-on) #tracker { top: 60px !important; }
+
+/* the icon: the tab that folds it, a key in the header's left corner */
+html.pmphud #tracker .tab {
+  grid-area: 1 / 1 / 2 / 2 !important;
+  display: grid !important;
+  place-items: center !important;
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 1px solid rgb(98 109 180 / 0.45) !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html.pmphud #tracker .tab .ic {
+  flex: none !important;
+  width: 16px !important;
+  height: 16px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  --ic: 16px;
+}
+html.pmphud #tracker .tab .ic::after { inset: 0 !important; }
+
+/* the word and the hairline, in the header's middle cell */
+html.pmphud #tracker::before {
+  content: 'LOG' !important;
+  grid-area: 1 / 2 / 2 / 3 !important;
+  justify-self: start !important;
+  align-self: center !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.16em !important;
+  color: #f59e0b !important;
+  white-space: nowrap !important;
+}
+html.pmphud #tracker::after {
+  content: '' !important;
+  grid-area: 1 / 2 / 2 / 3 !important;
+  align-self: center !important;
+  height: 0 !important;
+  margin-left: 30px !important;
+  border-top: 1px solid #3d4463 !important;
+}
+
+/* the quest's own words, their own order */
+html.pmphud #tracker .tq { display: contents !important; color: inherit !important; }
+html.pmphud #tracker b {
+  grid-area: 2 / 1 / 3 / 4 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  color: #ffffff !important;
+  font: 700 11px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.02em !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+html.pmphud #tracker b::before { content: none !important; }
+html.pmphud #tracker .tq > span {
+  grid-area: 3 / 1 / 4 / 4 !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 3 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  color: rgb(255 255 255 / 0.7) !important;
+  font: 400 9.5px/1.45 ui-monospace, Menlo, monospace !important;
+}
+html.pmphud #tracker .tq > span em {
+  color: #f59e0b !important;
+  font-style: normal !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+}
+html.pmphud #tracker .tq > small {
+  grid-area: 4 / 1 / 5 / 4 !important;
+  color: #f59e0b !important;
+  font: 600 9px/1.35 ui-monospace, Menlo, monospace !important;
+}
+html.pmphud #tracker kbd {
+  grid-area: 1 / 3 / 2 / 4 !important;
+  position: static !important;
+  display: grid !important;
+  place-items: center !important;
+  align-self: center !important;
+  min-width: 13px !important;
+  height: 13px !important;
+  padding: 0 3px !important;
+  margin: 0 !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  color: #f59e0b !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+}
+html.pmphud #tracker .log {
+  grid-area: 5 / 1 / 6 / 4 !important;
+  justify-self: end !important;
+  height: 21px !important;
+  padding: 0 10px !important;
+  margin: 0 !important;
+  border: 1px solid rgb(98 109 180 / 0.45) !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase !important;
+  text-shadow: none !important;
+}
+html.pmphud #tracker .log:hover { border-color: #f59e0b !important; }
+
+/* folded: the panel is the tab alone, a key under the map's corner */
+html.pmphud #tracker.folded {
+  width: 40px !important;
+  height: 40px !important;
+  padding: 6px !important;
+  grid-template-columns: 24px !important;
+  grid-template-rows: 24px !important;
+  column-gap: 0 !important;
+  row-gap: 0 !important;
+}
+html.pmphud #tracker.folded::before,
+html.pmphud #tracker.folded::after { content: none !important; }
+html.pmphud #tracker.folded .tq { display: none !important; }
+html.pmphud #tracker.folded > .tab { display: grid !important; grid-area: 1 / 1 / 2 / 2 !important; }
+
+/* the target chip keeps clear of the column, under it */
+html.pmphud #target {
+  top: 376px !important;
+  right: 10px !important;
+}
