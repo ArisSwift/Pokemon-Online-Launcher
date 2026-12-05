@@ -3092,6 +3092,21 @@ html.pmphud body.map-editing .pmp-layer {
   transition: opacity 0.2s, visibility 0.2s !important;
 }
 
+/* ---- the world is not up yet (2026-12-05) ----
+ * The load cover (#loading, z 8) and the character select (#creation, z 10) are meant to be the
+ * whole screen, and the game hides its own HUD under them: #hud-stack, #rail, #tc and #actions
+ * (style.css, "the keys and the deck wait for the game too"). Our layers carry the clock and the
+ * chat out of the boxes that were hidden, and the top-left layer sits at z 20 to stay clear of the
+ * rest, so the strip and the mini chat painted over both (Aris, 2026-12-05: "they show during
+ * loading screens and even the character select screen"). Hide every layer under the game's own
+ * condition for "no world yet", the same one it uses for its own pieces. */
+html.pmphud body:is(.gated, :has(#title), :has(#creation.open), :has(#loading.on:not(.under))) .pmp-layer {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 0.2s, visibility 0.2s !important;
+}
+
 /* ---- no room, no panel (2026-12-05) ----
  * With a pokemon out the ball's panel grows sideways to hold the order keys. That needs a
  * clear 372px either side of the ball's middle. When the party's strip and the deck leave
