@@ -1551,7 +1551,41 @@ html.pmphud #btn-ball .pball:not(.ds) {
   border: 2px solid #1c1c22 !important;
   background: linear-gradient(#e8423a 0 44%, #1c1c22 44% 56%, #f4f4f4 56%) !important;
 }
+/* the panel keeps its key: the chip the four moves and the order keys carry, in the panel's own
+ * top-left corner (Aris, 2026-12-05: "the input key for it is missing", "can the key bind chip
+ * be in the panel?"). It has to be drawn by the panel. The plate carries the translate, so it is
+ * the ball's containing block: the ball is 112 wide inside a 108 content box and held 8px up, so
+ * it stands above the rim, and a chip on the ball hangs out on the world. The letter is copied
+ * onto the plate by the grouping script, since one element cannot read another's attribute.
+ * Blue at hue 220, per his ask, rather than the amber the other keys carry.
+ *
+ * When the panel grows for the order keys the plate's own corner belongs to the last of them, so
+ * there the chip rides the ball, which sits well inside the grown panel (the game's own place for
+ * it). Same chip either way, one shape, two owners. */
 html.pmphud #btn-ball::before { content: none !important; }
+html.pmphud .pmp-bc-plate[data-k]::after,
+html.pmphud:not(.pmp-nopanel) body.tc-any #btn-ball[data-k]::before {
+  content: attr(data-k) !important;
+  position: absolute !important;
+  top: 7px !important;
+  /* his ask (2026-12-05): the corner the panel's rim starts from, not the far one */
+  left: 8px !important;
+  right: auto !important;
+  min-width: 17px !important;
+  height: 17px !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  border: 1px solid rgb(76 131 240 / 0.8) !important;
+  border-radius: 3px !important;
+  background: rgb(9 13 24 / 0.55) !important;
+  color: #ffffff !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+html.pmphud:not(.pmp-nopanel) body.tc-any #btn-ball[data-k]::before { top: 6px !important; }
+html.pmphud:not(.pmp-nopanel) body.tc-any .pmp-bc-plate[data-k]::after { content: none !important; }
 html.pmphud #btn-ball b { display: none !important; }
 html.pmphud #btn-ball .bn {
   position: absolute !important;
@@ -3092,6 +3126,21 @@ html.pmphud body.map-editing .pmp-layer {
   transition: opacity 0.2s, visibility 0.2s !important;
 }
 
+/* ---- the world is not up yet (2026-12-05) ----
+ * The load cover (#loading, z 8) and the character select (#creation, z 10) are meant to be the
+ * whole screen, and the game hides its own HUD under them: #hud-stack, #rail, #tc and #actions
+ * (style.css, "the keys and the deck wait for the game too"). Our layers carry the clock and the
+ * chat out of the boxes that were hidden, and the top-left layer sits at z 20 to stay clear of the
+ * rest, so the strip and the mini chat painted over both (Aris, 2026-12-05: "they show during
+ * loading screens and even the character select screen"). Hide every layer under the game's own
+ * condition for "no world yet", the same one it uses for its own pieces. */
+html.pmphud body:is(.gated, :has(#title), :has(#creation.open), :has(#loading.on:not(.under))) .pmp-layer {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 0.2s, visibility 0.2s !important;
+}
+
 /* ---- no room, no panel (2026-12-05) ----
  * With a pokemon out the ball's panel grows sideways to hold the order keys. That needs a
  * clear 372px either side of the ball's middle. When the party's strip and the deck leave
@@ -3185,8 +3234,11 @@ html.pmphud #notice { z-index: 32 !important; }
  */
 html.pmphud .pmp-layer > #hud-stack { pointer-events: none !important; }
 html.pmphud .pmp-layer > #hud-stack > * { pointer-events: auto !important; }
-/* the plate behind the ball is a backdrop, not a thing to press */
+/* the plate behind the ball is a backdrop, not a thing to press; but pointer-events inherits,
+ * so the ball inside it has to take its own back or it cannot be tapped at all (Aris,
+ * 2026-12-05: "I can't click on the Pokeball panel") */
 html.pmphud .pmp-bc-plate { pointer-events: none !important; }
+html.pmphud .pmp-bc-plate > * { pointer-events: auto !important; }
 /* a call and a catch summary belong over the corners too: a clock must not cut them, and they
  * must not sit under a strip that would eat their buttons */
 html.pmphud #phone-ring, html.pmphud #phone-text, html.pmphud #caughtcard { z-index: 31 !important; }

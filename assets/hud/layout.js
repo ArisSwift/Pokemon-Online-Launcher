@@ -82,7 +82,11 @@
   }
 
   function inLayer(node) {
-    return !!(node && node.parentElement && node.parentElement.classList.contains('pmp-layer'));
+    var p = node && node.parentElement;
+    /* the ball and the order keys sit inside the plate, which sits inside a layer: one step
+       deeper, and they were missed, so turning the skin off left the ball stuck in the plate
+       and it never came back to the rail (Aris, 2026-12-05: no ball on the action panel) */
+    return !!(p && (p.classList.contains('pmp-layer') || p === plate));
   }
 
   /* gather every corner piece into its layer */
@@ -237,10 +241,28 @@
     }
     var left = pr.left / k + pad;
     var bottom = (window.innerHeight - top) / k + 8;
-    var width = pr.width / k - pad;
+    var width = Math.max(200, pr.width / k - pad);
+    /* the sheet's own values are the truth: the party is measured again on the tick below, and a
+       piece the game rebuilt comes back with none, so only a real change is written */
+    if (hb.style.getPropertyValue('--pmp-hb-left') === left.toFixed(1) + 'px' &&
+        hb.style.getPropertyValue('--pmp-hb-bottom') === bottom.toFixed(1) + 'px' &&
+        hb.style.getPropertyValue('--pmp-hb-w') === width.toFixed(1) + 'px') return;
     hb.style.setProperty('--pmp-hb-left', left.toFixed(1) + 'px');
     hb.style.setProperty('--pmp-hb-bottom', bottom.toFixed(1) + 'px');
-    hb.style.setProperty('--pmp-hb-w', Math.max(200, width).toFixed(1) + 'px');
+    hb.style.setProperty('--pmp-hb-w', width.toFixed(1) + 'px');
+  }
+
+  /* the panel's key chip is drawn on the plate, so the plate carries the ball's own letter:
+     a pseudo-element cannot read another element's attribute, and the game can rebind or clear
+     the key at any time (main.ts paintRailKeys), so it is checked with the rest, every tick */
+  function paintKey() {
+    if (!live || !plate) return;
+    var b = document.querySelector('#btn-ball');
+    var k = (b && b.getAttribute('data-k')) || '';
+    if (k ? plate.getAttribute('data-k') !== k : plate.hasAttribute('data-k')) {
+      if (k) plate.setAttribute('data-k', k);
+      else plate.removeAttribute('data-k');
+    }
   }
 
   function setK() {
@@ -256,6 +278,7 @@
     room();
     seatTarget();
     seatHotbar();
+    paintKey();
     alignPlate();
     menuShelves();
   }
@@ -306,8 +329,10 @@
   sync();
   /* the world and the title swap by adding and removing #title, with no event to hear; one
      cheap look a second is enough, and the skin comes off the moment the title is back. The
-     world also builds its HUD after the pick, so a piece that lands late is taken then. */
-  setInterval(function () { sync(); if (live) repair(); }, 900);
+     world also builds its HUD after the pick, so a piece that lands late is taken then, and the
+     hotbar is re-seated: on entering the world the party is still being laid out, and a seat
+     measured then leaves the shelf over the trainer's plate (Aris, 2026-12-05, a narrow window). */
+  setInterval(function () { sync(); if (live) { repair(); seatHotbar(); paintKey(); } }, 900);
   window.addEventListener('resize', setK);
 
   window.__pmpLayout = {
