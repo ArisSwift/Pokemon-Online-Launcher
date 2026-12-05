@@ -2619,3 +2619,404 @@ html.pmphud #phone-text b {
   opacity: 1 !important;
 }
 html.pmphud #phone-text > span { color: rgb(255 255 255 / 0.86) !important; }
+
+
+/* ===== what is said (2026-12-05): the conversation box and balloon, and the lines over heads ===== */
+/* ---- what is said: the conversation box, its balloon, and the lines over heads ----
+ * One face for all of it: the plate's slate, one indigo rim, 8px corners, no inner
+ * highlight and no hard drop. The arrow is cut from one flat tone of the same slate,
+ * because an svg polygon and a css border triangle can only be one colour each, and
+ * a solid that sits within a shade of the plate's foot reads as part of it.
+ */
+html.pmphud .speech {
+  --say-paper: #1d2233;
+  --say-rim: rgb(98 109 180 / 0.55);
+  --say-ink: #eceffa;
+  --say-ring: 2px;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, rgb(255 255 255 / 0) 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: #eceffa !important;
+}
+
+/* the speaker's name: a tab cut from the same plate, its rim stopping where the box begins */
+html.pmphud #dialog .who {
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, rgb(255 255 255 / 0) 1px) 0 0 / 4px 4px,
+    #1d2233 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-bottom: 0 !important;
+  border-radius: 8px 8px 0 0 !important;
+  color: #f4f6ff !important;
+  box-shadow: none !important;
+  letter-spacing: 0.045em !important;
+  font-weight: 700 !important;
+}
+
+/* the arrow, drawn by the game: its rim stroke thins to the plate's own */
+html.pmphud #dialog .tail polyline {
+  stroke-width: 2 !important;
+}
+
+/* the emote pinned to the box's corner, and the ones over heads */
+html.pmphud #dialog .mark,
+html.pmphud .bubble.emote {
+  background-color: #1d2233 !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+/* the answers, small plates under the box */
+html.pmphud #dialog .choice button {
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, rgb(255 255 255 / 0) 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  color: #eceffa !important;
+  box-shadow: none !important;
+}
+html.pmphud #dialog .choice button:hover {
+  border-color: rgb(147 158 220 / 0.9) !important;
+}
+/* the pointer on the answer you are on: white, not amber (Aris, 2026-12-05: the arrow he
+ * meant was this one, circled on the shot) */
+html.pmphud #dialog .choice button.on::before {
+  color: #eef2ff !important;
+}
+
+/* the little mark that says the line is done: amber, the colour keys wear */
+html.pmphud #dialog.open.done::after {
+  color: #f59e0b !important;
+}
+
+/* their done-mark is a sprite in the default art, so a colour does nothing on it:
+ * our own flat amber triangle, the same shape as the one on the train card */
+html.pmphud #dialog.open.done:not(.asking)::after {
+  content: '' !important;
+  box-sizing: content-box !important;
+  width: 0 !important;
+  height: 0 !important;
+  right: 0.6em !important;
+  bottom: 0.15em !important;
+  background: none !important;
+  border: 5px solid rgb(0 0 0 / 0) !important;
+  border-top: 7px solid #f59e0b !important;
+  border-bottom: 0 !important;
+  image-rendering: auto !important;
+}
+
+
+/* ===== a catch (2026-12-05): the notice beside the map, and the card it opens ===== */
+/* ---- a catch: the notice at the side, and the card it opens ----
+ * Their screen-with-a-frame look (double inset rim, big soft drop) becomes the plate:
+ * one slate face with the dot texture, one 2px indigo rim, 8px corners. The notices move
+ * out of the map's way, into a column beside it, and the card sits 8px under the top edge.
+ * Amber is the card's only accent, as on the strip: the new-entry chip, the level, the
+ * close button's hover. Type colours stay, because they mean something.
+ */
+html.pmphud #catchnotes {
+  position: fixed !important;
+  top: 60px !important;
+  right: 268px !important;
+  left: auto !important;
+  bottom: auto !important;
+  width: 248px !important;
+  display: grid !important;
+  gap: 6px !important;
+  justify-items: stretch !important;
+  z-index: 6 !important;
+}
+/* no map up there, so nothing to stand beside: back to the edge */
+html.pmphud body:not(.minimap-on) #catchnotes { right: 10px !important; }
+
+html.pmphud #catchnotes .cn {
+  grid-template-columns: 44px minmax(0, 1fr) !important;
+  gap: 10px !important;
+  min-height: 0 !important;
+  padding: 6px 10px 6px 6px !important;
+  text-align: left !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, rgb(255 255 255 / 0) 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #eceffa !important;
+}
+/* a species the dex did not have yet: the plate's left edge goes amber */
+html.pmphud #catchnotes .cn:has(b em) {
+  box-shadow: inset 2px 0 0 #f59e0b !important;
+}
+html.pmphud #catchnotes .cn canvas {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 6px !important;
+  background: rgb(8 10 18 / 0.4) !important;
+  box-shadow: inset 0 0 0 1px rgb(98 109 180 / 0.3) !important;
+  image-rendering: pixelated !important;
+}
+html.pmphud #catchnotes .cn .tx { gap: 2px !important; }
+html.pmphud #catchnotes .cn b {
+  font: 700 9px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  color: #8c95b8 !important;
+}
+html.pmphud #catchnotes .cn b em {
+  margin-left: 5px !important;
+  padding: 1px 4px 0 !important;
+  border: 1px solid rgb(245 158 11 / 0.55) !important;
+  border-radius: 4px !important;
+  background: rgb(245 158 11 / 0.14) !important;
+  color: #f59e0b !important;
+  font: 700 8px/1.35 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+}
+html.pmphud #catchnotes .cn .nm {
+  font: 800 16px/1.15 var(--ds-font) !important;
+  color: #ffffff !important;
+}
+html.pmphud #catchnotes .cn small {
+  font: 700 9px/1.3 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.06em !important;
+  color: #8c95b8 !important;
+}
+html.pmphud #catchnotes .cn:focus-visible {
+  outline: 2px solid #f59e0b !important;
+  outline-offset: 2px !important;
+}
+
+/* ---- the card the notice opens ---- */
+html.pmphud #caughtcard {
+  top: 8px !important;
+  bottom: auto !important;
+  width: 430px !important;
+  padding: 0 12px 10px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, rgb(255 255 255 / 0) 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #eceffa !important;
+  gap: 8px 12px !important;
+  --ink: #eceffa;
+  --quiet: #8c95b8;
+  --track: rgb(98 109 180 / 0.25);
+  --tile: rgb(8 10 18 / 0.32);
+}
+
+/* its head: a label and the new-entry chip, over a hairline instead of their darker strip */
+html.pmphud #caughtcard header {
+  margin: 0 -12px 4px !important;
+  padding: 9px 8px 8px 12px !important;
+  background: none !important;
+  border-bottom: 1px solid rgb(98 109 180 / 0.35) !important;
+  border-radius: 6px 6px 0 0 !important;
+}
+html.pmphud #caughtcard header b {
+  font: 700 10px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.18em !important;
+  text-transform: uppercase !important;
+  color: #ffffff !important;
+}
+html.pmphud #caughtcard header b::before {
+  content: '◆' !important;
+  margin-right: 7px !important;
+  font-size: 8px !important;
+  color: #f59e0b !important;
+}
+html.pmphud #caughtcard header .new {
+  padding: 2px 5px 1px !important;
+  border: 1px solid rgb(245 158 11 / 0.55) !important;
+  border-radius: 4px !important;
+  background: rgb(245 158 11 / 0.14) !important;
+  color: #f59e0b !important;
+  font: 700 8px/1.4 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+}
+html.pmphud #caughtcard header .x {
+  margin-left: auto !important;
+  width: 22px !important;
+  height: 22px !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  border: 1px solid rgb(98 109 180 / 0.45) !important;
+  border-radius: 5px !important;
+  background: none !important;
+  color: #c9cfe6 !important;
+  font: 700 11px/1 ui-monospace, Menlo, monospace !important;
+}
+html.pmphud #caughtcard header .x:hover {
+  border-color: #f59e0b !important;
+  color: #f59e0b !important;
+}
+
+/* its picture: a well in the plate, not a lit screen */
+html.pmphud #caughtcard > canvas:not([data-crew]) {
+  width: 72px !important;
+  height: 72px !important;
+  border-radius: 8px !important;
+  background: rgb(8 10 18 / 0.4) !important;
+  box-shadow: inset 0 0 0 1px rgb(98 109 180 / 0.3) !important;
+}
+
+html.pmphud #caughtcard .who { color: #eceffa !important; }
+html.pmphud #caughtcard .who .nm b {
+  font: 800 20px/1.15 var(--ds-font) !important;
+  color: #ffffff !important;
+}
+html.pmphud #caughtcard .who .nm .lv {
+  font: 800 15px/1 ui-monospace, Menlo, monospace !important;
+  color: #f59e0b !important;
+}
+html.pmphud #caughtcard .who .nm .lv small {
+  font: 700 9px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  color: #8c95b8 !important;
+}
+html.pmphud #caughtcard .who .sub {
+  font: 700 10px/1.35 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.04em !important;
+  color: #8c95b8 !important;
+}
+html.pmphud #caughtcard .who .sub i { opacity: 0.45 !important; }
+html.pmphud #caughtcard .who .type {
+  padding: 3px 6px 2px !important;
+  border: 1px solid rgb(255 255 255 / 0.22) !important;
+  border-radius: 4px !important;
+  background: color-mix(in oklab, var(--c) 30%, transparent) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.12em !important;
+  color: #ffffff !important;
+}
+
+/* its six stats: the same tiles as the party card, because they are the same card.
+ * the grade is a small letter in its own colour beside the name, not a badge with a
+ * background (the party card had the identical problem and this is what fixed it) */
+html.pmphud #caughtcard dl.grades {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+}
+html.pmphud #caughtcard .grades .st {
+  display: grid !important;
+  grid-template-columns: 12px minmax(0, 1fr) auto !important;
+  grid-template-rows: auto auto !important;
+  align-items: center !important;
+  justify-items: start !important;
+  gap: 1px 5px !important;
+  padding: 6px 7px 9px !important;
+  border: 1px solid #2c3347 !important;
+  border-radius: 4px !important;
+  background: rgb(255 255 255 / 0.03) !important;
+}
+html.pmphud #caughtcard .grades .gr {
+  grid-area: 1 / 1 / span 2 / 2 !important;
+  justify-self: start !important;
+  align-self: center !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  font: 900 12px/1 ui-monospace, Menlo, monospace !important;
+  color: var(--g) !important;
+  text-shadow: none !important;
+}
+html.pmphud #caughtcard .grades .gr .mt { display: none !important; }
+html.pmphud #caughtcard .grades dt {
+  grid-area: 1 / 2 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  font: 700 8px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: #8c95b8 !important;
+  opacity: 1 !important;
+}
+html.pmphud #caughtcard .grades dd {
+  grid-area: 1 / 3 !important;
+  justify-self: end !important;
+  margin: 0 !important;
+  font: 800 12px/1 ui-monospace, Menlo, monospace !important;
+  font-variant-numeric: tabular-nums !important;
+  color: #ffffff !important;
+  opacity: 1 !important;
+}
+html.pmphud #caughtcard .grades .trp {
+  grid-area: 2 / 3 !important;
+  justify-self: end !important;
+  margin: 0 !important;
+  font: 700 8px/1 ui-monospace, Menlo, monospace !important;
+  color: #f59e0b !important;
+}
+html.pmphud #caughtcard .grades .tr {
+  position: absolute !important;
+  left: 7px !important;
+  right: 7px !important;
+  bottom: 4px !important;
+  width: auto !important;
+  height: 2px !important;
+  margin: 0 !important;
+  border-radius: 1px !important;
+  background: linear-gradient(90deg, #f59e0b calc(var(--t, 0) * 100%), rgb(255 255 255 / 0.1) 0) !important;
+}
+
+/* its moves, the way the battle deck wears them: the type's own effect art drifting
+ * behind the words, the type colour under it, the name over it (Aris, 2026-12-05) */
+html.pmphud #caughtcard ul.mv li {
+  padding: 6px 8px 7px !important;
+  border: 1.5px solid var(--c) !important;
+  border-radius: 5px !important;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--c) 44%, transparent),
+    color-mix(in srgb, var(--c) 74%, transparent)) !important;
+  box-shadow: none !important;
+}
+html.pmphud #caughtcard ul.mv li::after,
+html.pmphud #caughtcard ul.mv li::before {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 42%) !important;
+  mask-image: linear-gradient(90deg, transparent 0%, #000 42%) !important;
+}
+html.pmphud #caughtcard ul.mv li::after { opacity: 0.55 !important; }
+html.pmphud #caughtcard ul.mv li::before { opacity: 0.22 !important; }
+html.pmphud #caughtcard ul.mv b {
+  font: 700 12.5px/1.25 var(--ds-font) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.7) !important;
+}
+html.pmphud #caughtcard ul.mv small {
+  margin-top: 2px !important;
+  font: 700 8.5px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.78) !important;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.7) !important;
+}
+
+/* where it went: the card's foot, under a hairline of its own */
+html.pmphud #caughtcard .went {
+  margin: 0 !important;
+  padding: 9px 2px 0 !important;
+  border-top: 1px solid rgb(98 109 180 / 0.35) !important;
+  font: 700 9.5px/1.3 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.08em !important;
+  color: #8c95b8 !important;
+}
