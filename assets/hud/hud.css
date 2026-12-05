@@ -1166,6 +1166,9 @@ html.pmphud #tc {
   border-radius: 16px 0 0 0 !important;
   background-clip: padding-box !important;
   box-shadow: none !important;
+  /* the deck belongs to the HUD, not to a conversation: under the game's speech box
+   * (#dialog, 6) and the fade, over the world and the speech bubbles */
+  z-index: 5 !important;
 }
 
 /* their rail was the strip up the right edge, and the ball and keys have left it:
@@ -1176,6 +1179,9 @@ html.pmphud #rail {
   background: none !important;
   border: 0 !important;
   box-shadow: none !important;
+  /* the ball and its keys take the plate's seat in the layering too: under the game's
+   * speech box (#dialog, 6) and under the fade, over the world and the speech bubbles */
+  z-index: 5 !important;
 }
 html.pmphud #rail::before { content: none !important; }
 
@@ -2492,3 +2498,124 @@ html.pmphud :is(#gentle, #guards) kbd {
 }
 /* the switches line up with the clock's column, not the banner stack's own inset */
 html.pmphud #hud-stack { padding-left: 9px !important; }
+
+/* ---- the phone's call card, in the plate's own look ---- */
+/* The game lays it out beside the clock through --lay-toast-x/--lay-toast-t, and that stays
+ * theirs: only the face, the words and the two keys change. Incoming call is the head plus
+ * the reason and Answer/Decline; on the line is the head alone. */
+html.pmphud #phone-ring {
+  width: 248px !important;
+  min-width: 0 !important;
+  padding: 10px 12px 12px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  text-align: left !important;
+  text-shadow: none !important;
+}
+html.pmphud #phone-ring .head { gap: 10px !important; text-align: left !important; }
+html.pmphud #phone-ring .pm-av {
+  width: 38px !important;
+  height: 38px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  font: 800 16px/1 ui-monospace, Menlo, monospace !important;
+}
+html.pmphud #phone-ring .who {
+  font: 700 13px/1.15 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.01em !important;
+  color: #ffffff !important;
+}
+html.pmphud #phone-ring .sub {
+  margin-top: 3px !important;
+  font: 700 8.5px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.2em !important;
+  text-transform: uppercase !important;
+  color: #f59e0b !important;
+  opacity: 1 !important;
+}
+html.pmphud #phone-ring .why {
+  margin-top: 9px !important;
+  padding: 7px 9px !important;
+  gap: 8px !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 6px !important;
+  background: rgb(255 255 255 / 0.02) !important;
+  color: #ffffff !important;
+}
+html.pmphud #phone-ring .why i { font-size: 16px !important; color: #f59e0b !important; }
+html.pmphud #phone-ring .why b {
+  font: 700 10.5px/1.25 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.01em !important;
+  color: #ffffff !important;
+}
+html.pmphud #phone-ring .why small {
+  margin-top: 2px !important;
+  font: 700 8px/1.3 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase !important;
+  color: rgb(255 255 255 / 0.6) !important;
+  opacity: 1 !important;
+}
+html.pmphud #phone-ring .keys { gap: 6px !important; margin-top: 10px !important; }
+html.pmphud #phone-ring button {
+  flex: 1 1 0 !important;
+  height: 34px !important;
+  padding: 0 10px !important;
+  border: 1px solid #3d4463 !important;
+  border-radius: 6px !important;
+  background: rgb(255 255 255 / 0.02) !important;
+  box-shadow: none !important;
+  color: rgb(255 255 255 / 0.8) !important;
+  font: 700 9px/1 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+}
+html.pmphud #phone-ring button:active { translate: 0 1px !important; box-shadow: none !important; }
+html.pmphud #phone-ring [data-a="answer"] {
+  border-color: #f59e0b !important;
+  background: #f59e0b !important;
+  color: #1a1a1f !important;
+}
+/* on the line: the head alone, so the plate closes under it */
+html.pmphud #phone-ring.live { padding-bottom: 10px !important; }
+
+/* the new-text bar: a message from a contact, same plate and same place */
+/* It drops in beside the clock through the game's --lay-toast-x/--lay-toast-t, so the
+ * position, the slide and the click stay theirs. Only the face and the words change. */
+html.pmphud #phone-text {
+  max-width: min(420px, calc(100vw - 32px)) !important;
+  padding: 9px 12px 10px !important;
+  gap: 10px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  text-shadow: none !important;
+  font: 400 10.5px/1.45 ui-monospace, Menlo, monospace !important;
+  align-items: flex-start !important;
+}
+html.pmphud #phone-text .pm-av {
+  width: 32px !important;
+  height: 32px !important;
+  flex: none !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  font: 800 14px/1 ui-monospace, Menlo, monospace !important;
+}
+html.pmphud #phone-text b {
+  margin-bottom: 3px !important;
+  font: 700 8.5px/1.2 ui-monospace, Menlo, monospace !important;
+  letter-spacing: 0.2em !important;
+  text-transform: uppercase !important;
+  color: #f59e0b !important;
+  opacity: 1 !important;
+}
+html.pmphud #phone-text > span { color: rgb(255 255 255 / 0.86) !important; }
