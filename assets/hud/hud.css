@@ -3076,6 +3076,22 @@ html.pmphud .pmp-layer {
  * only the pieces in them are */
 html.pmphud .pmp-layer > * { pointer-events: auto !important; }
 
+/* ---- the HUD steps out of a viewer window (2026-12-05) ----
+ * The game's full-screen windows (the Phone, the Map, the Dex, Settings) put `dv-viewer` on the
+ * body, and the game's own HUD steps out under that one class. Half of its pieces are hidden only
+ * because they sit inside #hud, #rail or #tc, and our layers carry them out of those boxes, so
+ * they no longer inherit the hiding and stood over the window (Aris, 2026-12-05: the order keys
+ * and the trainer's group stayed on the Phone). Hide the layers under the same class the game
+ * uses, so every piece in them goes as one, the game's and ours. The map editor hides its HUD by
+ * `map-editing` instead, so the layers follow that too. */
+html.pmphud body.dv-viewer .pmp-layer,
+html.pmphud body.map-editing .pmp-layer {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 0.2s, visibility 0.2s !important;
+}
+
 /* ---- no room, no panel (2026-12-05) ----
  * With a pokemon out the ball's panel grows sideways to hold the order keys. That needs a
  * clear 372px either side of the ball's middle. When the party's strip and the deck leave
