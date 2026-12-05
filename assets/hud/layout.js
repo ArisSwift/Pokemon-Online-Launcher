@@ -82,7 +82,11 @@
   }
 
   function inLayer(node) {
-    return !!(node && node.parentElement && node.parentElement.classList.contains('pmp-layer'));
+    var p = node && node.parentElement;
+    /* the ball and the order keys sit inside the plate, which sits inside a layer: one step
+       deeper, and they were missed, so turning the skin off left the ball stuck in the plate
+       and it never came back to the rail (Aris, 2026-12-05: no ball on the action panel) */
+    return !!(p && (p.classList.contains('pmp-layer') || p === plate));
   }
 
   /* gather every corner piece into its layer */
