@@ -1551,27 +1551,41 @@ html.pmphud #btn-ball .pball:not(.ds) {
   border: 2px solid #1c1c22 !important;
   background: linear-gradient(#e8423a 0 44%, #1c1c22 44% 56%, #f4f4f4 56%) !important;
 }
-/* the panel keeps its key: the amber chip the four moves and the order keys carry, in the
- * panel's top corner, where nothing else is drawn (Aris, 2026-12-05: "the input key for it is
- * missing") */
-html.pmphud #btn-ball[data-k]::before {
+/* the panel keeps its key: the chip the four moves and the order keys carry, in the panel's own
+ * top-left corner (Aris, 2026-12-05: "the input key for it is missing", "can the key bind chip
+ * be in the panel?"). It has to be drawn by the panel. The plate carries the translate, so it is
+ * the ball's containing block: the ball is 112 wide inside a 108 content box and held 8px up, so
+ * it stands above the rim, and a chip on the ball hangs out on the world. The letter is copied
+ * onto the plate by the grouping script, since one element cannot read another's attribute.
+ * Blue at hue 220, per his ask, rather than the amber the other keys carry.
+ *
+ * When the panel grows for the order keys the plate's own corner belongs to the last of them, so
+ * there the chip rides the ball, which sits well inside the grown panel (the game's own place for
+ * it). Same chip either way, one shape, two owners. */
+html.pmphud #btn-ball::before { content: none !important; }
+html.pmphud .pmp-bc-plate[data-k]::after,
+html.pmphud:not(.pmp-nopanel) body.tc-any #btn-ball[data-k]::before {
   content: attr(data-k) !important;
   position: absolute !important;
-  top: 6px !important;
-  right: 6px !important;
+  top: 7px !important;
+  /* his ask (2026-12-05): the corner the panel's rim starts from, not the far one */
+  left: 8px !important;
+  right: auto !important;
   min-width: 17px !important;
   height: 17px !important;
   display: grid !important;
   place-items: center !important;
   padding: 0 !important;
-  border: 1px solid rgb(245 158 11 / 0.5) !important;
+  border: 1px solid rgb(76 131 240 / 0.8) !important;
   border-radius: 3px !important;
-  background: rgb(8 10 18 / 0.45) !important;
+  background: rgb(9 13 24 / 0.55) !important;
   color: #ffffff !important;
   font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
   opacity: 1 !important;
   pointer-events: none !important;
 }
+html.pmphud:not(.pmp-nopanel) body.tc-any #btn-ball[data-k]::before { top: 6px !important; }
+html.pmphud:not(.pmp-nopanel) body.tc-any .pmp-bc-plate[data-k]::after { content: none !important; }
 html.pmphud #btn-ball b { display: none !important; }
 html.pmphud #btn-ball .bn {
   position: absolute !important;

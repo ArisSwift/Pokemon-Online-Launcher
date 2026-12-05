@@ -252,6 +252,19 @@
     hb.style.setProperty('--pmp-hb-w', width.toFixed(1) + 'px');
   }
 
+  /* the panel's key chip is drawn on the plate, so the plate carries the ball's own letter:
+     a pseudo-element cannot read another element's attribute, and the game can rebind or clear
+     the key at any time (main.ts paintRailKeys), so it is checked with the rest, every tick */
+  function paintKey() {
+    if (!live || !plate) return;
+    var b = document.querySelector('#btn-ball');
+    var k = (b && b.getAttribute('data-k')) || '';
+    if (k ? plate.getAttribute('data-k') !== k : plate.hasAttribute('data-k')) {
+      if (k) plate.setAttribute('data-k', k);
+      else plate.removeAttribute('data-k');
+    }
+  }
+
   function setK() {
     var root = document.documentElement;
     if (!live) {
@@ -265,6 +278,7 @@
     room();
     seatTarget();
     seatHotbar();
+    paintKey();
     alignPlate();
     menuShelves();
   }
@@ -318,7 +332,7 @@
      world also builds its HUD after the pick, so a piece that lands late is taken then, and the
      hotbar is re-seated: on entering the world the party is still being laid out, and a seat
      measured then leaves the shelf over the trainer's plate (Aris, 2026-12-05, a narrow window). */
-  setInterval(function () { sync(); if (live) { repair(); seatHotbar(); } }, 900);
+  setInterval(function () { sync(); if (live) { repair(); seatHotbar(); paintKey(); } }, 900);
   window.addEventListener('resize', setK);
 
   window.__pmpLayout = {
