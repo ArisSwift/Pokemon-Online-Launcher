@@ -1551,7 +1551,27 @@ html.pmphud #btn-ball .pball:not(.ds) {
   border: 2px solid #1c1c22 !important;
   background: linear-gradient(#e8423a 0 44%, #1c1c22 44% 56%, #f4f4f4 56%) !important;
 }
-html.pmphud #btn-ball::before { content: none !important; }
+/* the panel keeps its key: the amber chip the four moves and the order keys carry, in the
+ * panel's top corner, where nothing else is drawn (Aris, 2026-12-05: "the input key for it is
+ * missing") */
+html.pmphud #btn-ball[data-k]::before {
+  content: attr(data-k) !important;
+  position: absolute !important;
+  top: 6px !important;
+  right: 6px !important;
+  min-width: 17px !important;
+  height: 17px !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  border: 1px solid rgb(245 158 11 / 0.5) !important;
+  border-radius: 3px !important;
+  background: rgb(8 10 18 / 0.45) !important;
+  color: #ffffff !important;
+  font: 700 8.5px/1 ui-monospace, Menlo, monospace !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
 html.pmphud #btn-ball b { display: none !important; }
 html.pmphud #btn-ball .bn {
   position: absolute !important;
@@ -3200,8 +3220,11 @@ html.pmphud #notice { z-index: 32 !important; }
  */
 html.pmphud .pmp-layer > #hud-stack { pointer-events: none !important; }
 html.pmphud .pmp-layer > #hud-stack > * { pointer-events: auto !important; }
-/* the plate behind the ball is a backdrop, not a thing to press */
+/* the plate behind the ball is a backdrop, not a thing to press; but pointer-events inherits,
+ * so the ball inside it has to take its own back or it cannot be tapped at all (Aris,
+ * 2026-12-05: "I can't click on the Pokeball panel") */
 html.pmphud .pmp-bc-plate { pointer-events: none !important; }
+html.pmphud .pmp-bc-plate > * { pointer-events: auto !important; }
 /* a call and a catch summary belong over the corners too: a clock must not cut them, and they
  * must not sit under a strip that would eat their buttons */
 html.pmphud #phone-ring, html.pmphud #phone-text, html.pmphud #caughtcard { z-index: 31 !important; }
