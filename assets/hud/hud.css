@@ -617,14 +617,16 @@ html.pmphud #actions button[data-k]::before {
  */
 html.pmphud .hotbar {
   position: fixed !important;
-  left: 260px !important;
-  bottom: 148px !important;
+  /* seated by the layout on the party's own box, so it is the health group's shelf: same
+     left edge as the first ring, its width, held 8px above the bar, and scaled with it */
+  left: var(--pmp-hb-left, 260px) !important;
+  bottom: var(--pmp-hb-bottom, 148px) !important;
   translate: none !important;
   box-sizing: border-box !important;
   display: grid !important;
-  grid-template-columns: 24px repeat(6, 54px) !important;
+  grid-template-columns: 24px repeat(6, minmax(0, 1fr)) !important;
   gap: 0 !important;
-  width: 352px !important;
+  width: var(--pmp-hb-w, 352px) !important;
   height: 58px !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -636,14 +638,14 @@ html.pmphud .hotbar {
   background-clip: padding-box !important;
   box-shadow: none !important;
   opacity: 1 !important;
-  z-index: 4 !important;
+  z-index: 8 !important;
 }
 html.pmphud .hotbar[hidden] { display: none !important; }
 
 /* each cell: the face showing through, a hairline between, no fill of its own */
 html.pmphud .hotbar .hb-slot {
   position: relative !important;
-  width: 54px !important;
+  width: auto !important;
   height: 54px !important;
   min-height: 0 !important;
   margin: 0 !important;
@@ -1492,14 +1494,16 @@ html.pmphud body:has(#btn-ball.on) .pmp-bc-plate {
 /* the panel is the frame, so it grows with the keys: two 40px columns, a 6px gap, 12px of
  * air above and below. 3 rows is 156, 4 rows 202, 5 rows 248. A key only counts when it
  * is not hidden, so the chain counts the visible ones. */
-html.pmphud body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) .pmp-bc-plate {
+html.pmphud:not(.pmp-nopanel) body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) .pmp-bc-plate {
   height: 202px !important;
 }
-html.pmphud body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) .pmp-bc-plate {
+html.pmphud:not(.pmp-nopanel) body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) .pmp-bc-plate {
   height: 248px !important;
 }
 
-/* the ball: the game's own sprite and name, the same size in both states */
+/* the ball: the game's own sprite and name, the same size in both states.
+ * The sprite is the panel's centre, whatever its name says: the name is pinned to the foot
+ * so a long one ("Great ×14") cannot push the ball up out of the middle. */
 html.pmphud #btn-ball {
   position: fixed !important;
   left: calc(50% - 56px) !important;
@@ -1507,11 +1511,7 @@ html.pmphud #btn-ball {
   top: auto !important;
   bottom: 8px !important;
   translate: none !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 9px !important;
+  display: block !important;
   width: 112px !important;
   height: 92px !important;
   min-width: 0 !important;
@@ -1526,14 +1526,18 @@ html.pmphud #btn-ball {
 }
 html.pmphud body.tc-any #btn-ball { left: calc(50% - 172px) !important; bottom: 20px !important; width: 120px !important; height: 132px !important; }
 /* a taller panel takes the ball with it, so it stays centred on the plate */
-html.pmphud body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) #btn-ball {
+html.pmphud:not(.pmp-nopanel) body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) #btn-ball {
   bottom: 43px !important;
 }
-html.pmphud body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) #btn-ball {
+html.pmphud:not(.pmp-nopanel) body.tc-any:has(#tc-orders button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) #btn-ball {
   bottom: 66px !important;
 }
 html.pmphud #btn-ball.on { box-shadow: none !important; }
 html.pmphud #btn-ball .pball {
+  position: absolute !important;
+  left: 50% !important;
+  top: 50% !important;
+  translate: -50% -50% !important;
   width: 44px !important;
   height: 44px !important;
   margin: 0 !important;
@@ -1550,7 +1554,11 @@ html.pmphud #btn-ball .pball:not(.ds) {
 html.pmphud #btn-ball::before { content: none !important; }
 html.pmphud #btn-ball b { display: none !important; }
 html.pmphud #btn-ball .bn {
-  max-width: 112px !important;
+  position: absolute !important;
+  left: 50% !important;
+  bottom: 7px !important;
+  translate: -50% 0 !important;
+  max-width: 104px !important;
   margin: 0 !important;
   padding: 0 !important;
   border: 0 !important;
@@ -3729,3 +3737,45 @@ html.pmphud .window[data-win='map'] .hint.tele {
   html.pmphud .window[data-win='map'] .wmap { grid-template-columns: minmax(0, 1fr) !important; }
   html.pmphud .window[data-win='map'] .wmap-side { max-height: 60vh !important; overflow-y: auto !important; }
 }
+
+/* ---- Settings > Interface: the HUD's own switch, and what it replaces (2026-12-05) ----
+ * The row is the game's own markup (.row, .sw, .note) so it reads right with the skin on or off;
+ * only the Work in progress card and the locked scale are dressed here.
+ */
+html.pmphud #settings .row[data-row='hud'] .note { color: #94a3b8; }
+html.pmphud #settings .row[data-row='hud'] .sw { min-width: 64px; }
+/* where device and finish were: a dashed card that plainly has nothing in it yet */
+html.pmphud #settings .hud-wip {
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 5px !important;
+  padding: 10px 12px !important;
+  background: #202538 !important;
+  border: 1px dashed rgb(120 132 194 / 0.45) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+html.pmphud #settings .hud-wip-tag {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  color: #8d9bea !important;
+  font: 700 9px/1 'Space Grotesk', var(--ds-font) !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+}
+html.pmphud #settings .hud-wip-tag::before {
+  content: '' !important;
+  flex: none !important;
+  width: 6px !important;
+  height: 6px !important;
+  border: 2px solid #f59e0b !important;
+  border-radius: 1px !important;
+  transform: rotate(45deg) !important;
+}
+html.pmphud #settings .hud-wip .note { color: #8b94a8 !important; }
+/* the scale, pinned: still readable, plainly not yours to move */
+html.pmphud #settings .hud-scale-locked input[type='range'] {
+  opacity: 0.4 !important;
+  cursor: not-allowed !important;
+}
+html.pmphud #settings .hud-scale-locked output { color: #8d9bea !important; }

@@ -1016,6 +1016,14 @@ const PRICING_OVERLAY_JS: &str = include_str!("../assets/pricing/overlay.js");
 /// `html.pmphud` class it runs under is the whole switch: take it off and nothing changed.
 const HUD_CSS: &str = include_str!("../assets/hud/hud.css");
 
+/// The HUD's own switch, added to the game's Settings > Interface: turn the skin off, pin the UI scale
+/// to 100% while it is on, and stand a Work in progress card where the device and finish settings were.
+const HUD_SETTINGS_JS: &str = include_str!("../assets/hud/settings.js");
+
+/// The HUD's own layout: the corner layers, the screen-size scale (--pmp-k) and the menu flap's shelves.
+/// These were only ever injected by hand while the skin was being made, so the app never had them.
+const HUD_LAYOUT_JS: &str = include_str!("../assets/hud/layout.js");
+
 /// The scanner radar, injected into the game page rather than opened as a second
 /// window. A floating window cannot go frameless on a Wayland session (CEF asks the
 /// compositor for a system title bar), and it would also lose focus to the game. A
@@ -5689,6 +5697,14 @@ wrap_load_handler! {
                 .as_str(),
             );
             frame.execute_java_script(Some(&hud), Some(&script_url), 0);
+            // The skin's switch goes in after the sheet: it reads pmp.hud, puts the class on or takes it
+            // off, and owns the one row in Settings that does it.
+            let hud_settings = CefString::from(HUD_SETTINGS_JS);
+            frame.execute_java_script(Some(&hud_settings), Some(&script_url), 0);
+            // The layout goes in after the sheet and the switch: it gathers the HUD into its corners,
+            // sets the screen-size scale every piece is drawn at, and puts the menu's shelf headings in.
+            let hud_layout = CefString::from(HUD_LAYOUT_JS);
+            frame.execute_java_script(Some(&hud_layout), Some(&script_url), 0);
             // `POKEM_DEBUG=1` also turns on the radar's own log, so the trace rows and
             // every change of what is drawn land in the same stream as presence.
             if debug_echo() {
