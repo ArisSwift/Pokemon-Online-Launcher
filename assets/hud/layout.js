@@ -237,10 +237,15 @@
     }
     var left = pr.left / k + pad;
     var bottom = (window.innerHeight - top) / k + 8;
-    var width = pr.width / k - pad;
+    var width = Math.max(200, pr.width / k - pad);
+    /* the sheet's own values are the truth: the party is measured again on the tick below, and a
+       piece the game rebuilt comes back with none, so only a real change is written */
+    if (hb.style.getPropertyValue('--pmp-hb-left') === left.toFixed(1) + 'px' &&
+        hb.style.getPropertyValue('--pmp-hb-bottom') === bottom.toFixed(1) + 'px' &&
+        hb.style.getPropertyValue('--pmp-hb-w') === width.toFixed(1) + 'px') return;
     hb.style.setProperty('--pmp-hb-left', left.toFixed(1) + 'px');
     hb.style.setProperty('--pmp-hb-bottom', bottom.toFixed(1) + 'px');
-    hb.style.setProperty('--pmp-hb-w', Math.max(200, width).toFixed(1) + 'px');
+    hb.style.setProperty('--pmp-hb-w', width.toFixed(1) + 'px');
   }
 
   function setK() {
@@ -306,8 +311,10 @@
   sync();
   /* the world and the title swap by adding and removing #title, with no event to hear; one
      cheap look a second is enough, and the skin comes off the moment the title is back. The
-     world also builds its HUD after the pick, so a piece that lands late is taken then. */
-  setInterval(function () { sync(); if (live) repair(); }, 900);
+     world also builds its HUD after the pick, so a piece that lands late is taken then, and the
+     hotbar is re-seated: on entering the world the party is still being laid out, and a seat
+     measured then leaves the shelf over the trainer's plate (Aris, 2026-12-05, a narrow window). */
+  setInterval(function () { sync(); if (live) { repair(); seatHotbar(); } }, 900);
   window.addEventListener('resize', setK);
 
   window.__pmpLayout = {
