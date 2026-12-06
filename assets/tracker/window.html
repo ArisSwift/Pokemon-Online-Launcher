@@ -1330,7 +1330,10 @@
     kinds = [];
     kindColors = [];
     dexTypes = {};
-    if (book && book.v === 2 && book.s) {
+    // v3 is the same rows plus regions, homes and rare odds; the picker only needs the
+    // rows, so it takes either and must not fall through to treating the whole book as a
+    // name map, which reads as "No. 679" all the way down the list.
+    if (book && (book.v === 2 || book.v === 3) && book.s) {
       kinds = (book.t || []).slice();
       kindColors = (book.c || []).slice();
       for (var key in book.s) {
