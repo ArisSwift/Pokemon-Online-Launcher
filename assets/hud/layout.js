@@ -152,6 +152,27 @@
     if (v !== noteTop) { noteTop = v; feed.style.setProperty('--pmp-notes-top', v); }
   }
 
+  /* the game's line over the scene rides the ball panel: sample the plate's own top while the
+     line is up, so the panel's grow and shrink carry it (Aris, 2026-12-06: "when the pokeball
+     panel expands, it should respond and follow") */
+  var capBottom = '', capFrame = 0;
+  function capSeat() {
+    var plate = document.querySelector('.pmp-bc-plate');
+    if (!plate) return;
+    var v = Math.round(window.innerHeight - plate.getBoundingClientRect().top + 8) + 'px';
+    if (v !== capBottom) {
+      capBottom = v;
+      document.documentElement.style.setProperty('--pmp-cap-bottom', v);
+    }
+  }
+  function capFollow() {
+    capFrame = 0;
+    var cap = document.getElementById('caption');
+    if (!cap || !cap.classList.contains('on')) return;
+    capSeat();
+    capFrame = requestAnimationFrame(capFollow);
+  }
+
   /* the game may put a piece back where it came from when it re-renders: put it home again */
   function repair() {
     if (!live) return;
@@ -420,6 +441,7 @@
     menuShelves();
     seatColumn();
     noteSeat();
+    if (!capFrame) capFollow();
   }
 
   /* the whole skin's layout, on or off: called at boot and by Settings > Interface */
@@ -474,7 +496,7 @@
   setInterval(function () { sync(); if (live) { repair(); seatHotbar(); paintKey(); } }, 900);
   /* a notice, a fight's bar or the rift's clock comes and goes with no event to hear: a cheap
      look six times a second keeps the column's rows true while one of them changes */
-  setInterval(function () { if (live) { seatColumn(); chipRows(); statusInk(); noteSeat(); } }, 160);
+  setInterval(function () { if (live) { seatColumn(); chipRows(); statusInk(); noteSeat(); if (!capFrame) capFollow(); } }, 160);
   /* a card rewritten by the game puts its chips back in the name row: take them out again at
      once, before the next frame, rather than up to a tick later */
   if (window.MutationObserver) {

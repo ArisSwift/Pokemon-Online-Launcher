@@ -1848,6 +1848,39 @@ html.pmphud #tc-orders button[data-k]::before {
   pointer-events: none !important;
 }
 
+/* ===== a line over the scene ("The rain lets up."), seated on the ball panel ===== */
+/* Aris, 2026-12-06: "The notification that appears on the player HUD. Restyle it and let it
+ * sit on top of the pokeball panel. When the pokeball panel expands, it should respond and
+ * follow so it stays seated on top of the pokeball panel." So the game's caption wears the
+ * notice plate, and its seat is the plate's measured top (layout.js writes --pmp-cap-bottom),
+ * which carries it up when the order keys grow the panel. The game's own inline seat for the
+ * line above an open speech box is left to win, since that is where it belongs while someone
+ * talks. */
+html.pmphud #caption {
+  padding: 8px 16px !important;
+  border: 2px solid rgb(98 109 180 / 0.55) !important;
+  border-radius: 8px !important;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.05) 1px, rgb(255 255 255 / 0) 1px) 0 0 / 4px 4px,
+    radial-gradient(circle at 30% 40%, #2b3147, #181b28) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #eceffa !important;
+  text-shadow: none !important;
+  font: 600 15px/1.4 var(--ds-font) !important;
+  text-align: center !important;
+  max-width: min(460px, calc(100vw - 32px)) !important;
+  z-index: 8 !important;
+  transition: opacity 0.2s, bottom 0.3s cubic-bezier(0.2, 1.15, 0.4, 1) !important;
+}
+/* on the panel's top rim, centred over it; the panel shrinks and grows under it */
+html.pmphud body:not(:has(#dialog.open)) #caption {
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  bottom: var(--pmp-cap-bottom, 108px) !important;
+}
+
 /* ================= the corner: the bag, the map and the log =================
  * Their own elements, their own handlers. The bag keeps the corner, the map
  * hangs under it, the log hangs under the map, and the quest's own icon is the
@@ -2216,6 +2249,7 @@ html.pmphud #sign {
   position: fixed !important;
   left: 50% !important;
   top: 96px !important;
+  box-sizing: border-box !important;
   max-width: min(420px, calc(100vw - 32px)) !important;
   padding: 9px 18px 10px !important;
   margin: 0 !important;
@@ -2232,12 +2266,24 @@ html.pmphud #sign {
   font: 700 15px/1.15 ui-monospace, Menlo, monospace !important;
   letter-spacing: 0.08em !important;
   text-transform: uppercase !important;
-  transform: translate(-50%, -140px) !important;
+  /* at rest only its bottom 16px show at the top edge, as the notch the notices hang from:
+   * the plate's size never changes it, so the notch is the same strip everywhere. The last
+   * place's word is not left in it (Aris, 2026-12-06: "when the notification panel goes back
+   * to rest, it retains info on it... it's supposed to be a notification notch"). */
+  transform: translate(-50%, calc(-100% - 80px)) !important;
   transition: transform 0.35s cubic-bezier(0.2, 1, 0.3, 1), top 0.18s ease-out !important;
   pointer-events: none !important;
   z-index: 5 !important;
 }
 html.pmphud #sign.on { transform: translate(-50%, 0) !important; }
+/* the notch is one size in every place: the same 203px strip the city's name gave it, not
+ * the rift's long one (Aris, 2026-12-06: "I entered a rift and idle size is wider") */
+html.pmphud #sign:not(.on) { width: 203px !important; }
+/* the notch is empty when nothing is being said: the word, its label and its small line
+ * keep their room but carry no ink */
+html.pmphud #sign:not(.on),
+html.pmphud #sign:not(.on)::before,
+html.pmphud #sign:not(.on) small { color: transparent !important; }
 html.pmphud #sign::before {
   content: 'Location' !important;
   display: block !important;
