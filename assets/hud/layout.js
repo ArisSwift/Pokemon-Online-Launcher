@@ -104,6 +104,7 @@
 
   /* and hand every one of them back to the game */
   function unmount() {
+    chipRowsBack();
     for (var i = 0; i < homes.length; i++) {
       var h = homes[i];
       if (!inLayer(h.node)) continue;
@@ -136,6 +137,40 @@
     }
     if (orders) orders.style.removeProperty('--pmp-dx');
     if (!ok) alignPlate();
+  }
+
+  /* the finds stack under the catches in the one column of what just happened, beside the map
+     (and beside the log when the map is down): a catch takes the top, a find joins below it
+     (Aris, 2026-12-06: "the pickup/found notifications should behave the same") */
+  var noteTop = '';
+  function noteSeat() {
+    var feed = document.getElementById('lootfeed');
+    if (!feed) return;
+    var notes = document.getElementById('catchnotes');
+    var bottom = notes && notes.children.length ? notes.getBoundingClientRect().bottom : 0;
+    var v = (bottom ? Math.round(bottom) + 8 : 60) + 'px';
+    if (v !== noteTop) { noteTop = v; feed.style.setProperty('--pmp-notes-top', v); }
+  }
+
+  /* the game's line over the scene rides the ball panel: sample the plate's own top while the
+     line is up, so the panel's grow and shrink carry it (Aris, 2026-12-06: "when the pokeball
+     panel expands, it should respond and follow") */
+  var capBottom = '', capFrame = 0;
+  function capSeat() {
+    var plate = document.querySelector('.pmp-bc-plate');
+    if (!plate) return;
+    var v = Math.round(window.innerHeight - plate.getBoundingClientRect().top + 8) + 'px';
+    if (v !== capBottom) {
+      capBottom = v;
+      document.documentElement.style.setProperty('--pmp-cap-bottom', v);
+    }
+  }
+  function capFollow() {
+    capFrame = 0;
+    var cap = document.getElementById('caption');
+    if (!cap || !cap.classList.contains('on')) return;
+    capSeat();
+    capFrame = requestAnimationFrame(capFollow);
   }
 
   /* the game may put a piece back where it came from when it re-renders: put it home again */
@@ -172,6 +207,74 @@
     var k = Math.max(FLOOR, Math.min(1, window.innerWidth / REF));
     var d = (chip.getBoundingClientRect().left - ord.getBoundingClientRect().left) / k;
     ord.style.setProperty('--pmp-dx', d.toFixed(1) + 'px');
+  }
+
+  /* the two rows of what is on a Pokémon: its condition, then its stat stages, each on its own
+     line (Aris, 2026-12-06: "the stats and status conditions be rows, not columns... they should
+     show below the experience bar for the party status panel"). On the target card they sit
+     under the HP bar, on the party card both go under the EXP bar, and each is a full row of the
+     card's own grid: drawn inside the name and marks rows they crowd the name, and the card's
+     quiet slate wins their colour. The game rebuilds a card's innerHTML when its facts change,
+     which brings them back, so this runs on every tick and the moment a card is rewritten. */
+  function chipRows() {
+    [['target', '.hpline'], ['monpanel', '.xpline']].forEach(function (spec) {
+      var el = document.getElementById(spec[0]);
+      var bar = el && el.querySelector(spec[1]);
+      if (!bar) return;
+      var after = bar;
+      /* the party card keeps its condition beside the gender mark, where the game draws it: only
+         the stat stages go below the EXP bar there */
+      var nodes = spec[0] === 'target' ? [el.querySelector('.cond'), el.querySelector('.stages')] : [el.querySelector('.stages')];
+      nodes.forEach(function (n) {
+        if (!n) return;
+        if (n.previousElementSibling !== after) after.after(n);
+        after = n;
+      });
+      /* the party card keeps its condition beside the gender mark, on the mark's right where the
+         game has the mark last of the two (Aris, 2026-12-06: "beside on the right, not left") */
+      if (spec[0] === 'monpanel') {
+        var g = el.querySelector('.who .nm em.mark.g1, .who .nm em.mark.g2');
+        var c = el.querySelector('.cond');
+        if (g && c && g.nextElementSibling !== c) g.after(c);
+      }
+    });
+  }
+
+  /* the skin off: the chips go back where the game draws them, so its own card lays out exactly
+     as it did (the marks row on the target, after the name on the party card) */
+  function chipRowsBack() {
+    [['target', '.who .marks'], ['monpanel', '.who .nm']].forEach(function (pair) {
+      var el = document.getElementById(pair[0]);
+      var box = el && el.querySelector(pair[1]);
+      if (!box) return;
+      if (pair[0] === 'target') {
+        var c0 = el.querySelector(':scope > .cond'), s0 = el.querySelector(':scope > .stages');
+        [c0, s0].forEach(function (n) { if (n) box.prepend(n); });
+        return;
+      }
+      var name = box.querySelector('b'), cond = el.querySelector('.cond'), stages = el.querySelector(':scope > .stages');
+      var g = box.querySelector('em.mark.g1, em.mark.g2');
+      if (cond && name) name.after(cond);
+      if (stages) { if (g) g.after(stages); else if (cond) cond.after(stages); else if (name) name.after(stages); else box.appendChild(stages); }
+    });
+  }
+
+  /* a condition's chip takes its own status's colour, in the game's own palette (hud.ts
+     statusMark and style.css `.st-par` … `.st-conf`): the chip carries nothing but its letters,
+     so read them and stamp the kind on it (Aris, 2026-12-06: "status conditions should stay based
+     on status color"). No letters and no class, the chip keeps the card's amber. */
+  var STATUS_INK = { par: 'par', brn: 'brn', psn: 'psn', tox: 'psn', slp: 'slp', frz: 'frz', conf: 'conf' };
+  function statusInk() {
+    ['target', 'monpanel', 'caughtcard'].forEach(function (id) {
+      var card = document.getElementById(id);
+      if (!card) return;
+      [].forEach.call(card.querySelectorAll('.cond'), function (c) {
+        var words = (c.textContent || '').toUpperCase().split(/\s+/), ink = '';
+        for (var i = 0; i < words.length && !ink; i++) ink = STATUS_INK[words[i].toLowerCase()] || '';
+        if (ink) { if (c.getAttribute('data-pmp-st') !== ink) c.setAttribute('data-pmp-st', ink); }
+        else if (c.hasAttribute('data-pmp-st')) c.removeAttribute('data-pmp-st');
+      });
+    });
   }
 
   /* the target's card goes right under the log; nudge it a little at a time and stop when it is close */
@@ -265,6 +368,61 @@
     }
   }
 
+  /* The top of the screen is one column, in this order: the fight's bar, a word the staff
+     call out, a notice the game says in passing, the rift's clock; then the place banners,
+     which keep their own seat at 96 and slide under the column when it grows past them.
+     Each of those is fixed at the top by its own rule, so they used to paint over each
+     other (Aris, 2026-12-06: "the stacking is kinda annoying"). What is up is read from the
+     game's own state, never invented: its hidden attribute, the .on class its timer sets, or
+     the opacity a fade leaves. `top` is written as the row divided by the piece's own zoom
+     (the game's UI scale zooms some of them and not others), and never from its measured
+     position, because the banners slide in on a translate that would skew it. */
+  var column = [
+    ['.boss-bar', function (el) { return !el.hidden; }],
+    ['#transit-banner', function (el) { return parseFloat(getComputedStyle(el).opacity) > 0.02; }],
+    ['#notice', function (el) { return parseFloat(getComputedStyle(el).opacity) > 0.02; }],
+    ['#rift-clock', function (el) { return !el.hidden; }]
+  ];
+  var places = [
+    ['#discovery', function (el) { return el.classList.contains('on'); }],
+    ['#sign', function (el) { return el.classList.contains('on'); }],
+    ['.wild-banner', function (el) { return el.classList.contains('on'); }]
+  ];
+
+  function seat(el, y) {
+    var cs = getComputedStyle(el);
+    var z = parseFloat(cs.zoom) || 1;
+    var v = (y / z).toFixed(1) + 'px';
+    if (el.style.getPropertyValue('top') !== v) el.style.setProperty('top', v, 'important');
+  }
+
+  function seatColumn() {
+    if (!live) return;
+    var y = 8;
+    column.forEach(function (row) {
+      var el = document.querySelector(row[0]);
+      if (!el) return;
+      seat(el, y);
+      var shown = false;
+      try { shown = row[1](el); } catch (e) { /* a piece mid-rebuild is not up yet */ }
+      var h = el.getBoundingClientRect().height;
+      if (shown && h) y += h + 8;
+    });
+    var top = Math.max(96, y);
+    places.forEach(function (row) {
+      var el = document.querySelector(row[0]);
+      if (!el) return;
+      var shown = false;
+      try { shown = row[1](el); } catch (e) { /* as above */ }
+      /* a place banner is put away with a translate, not hidden: nudging its top down
+         while it is off screen would slide it back into view under another plate. It is
+         only seated while it is up, and its own seat (96) stands while it is not. */
+      if (!shown) { el.style.removeProperty('top'); return; }
+      seat(el, top);
+      top += el.getBoundingClientRect().height + 8;
+    });
+  }
+
   function setK() {
     var root = document.documentElement;
     if (!live) {
@@ -281,6 +439,9 @@
     paintKey();
     alignPlate();
     menuShelves();
+    seatColumn();
+    noteSeat();
+    if (!capFrame) capFollow();
   }
 
   /* the whole skin's layout, on or off: called at boot and by Settings > Interface */
@@ -333,6 +494,18 @@
      hotbar is re-seated: on entering the world the party is still being laid out, and a seat
      measured then leaves the shelf over the trainer's plate (Aris, 2026-12-05, a narrow window). */
   setInterval(function () { sync(); if (live) { repair(); seatHotbar(); paintKey(); } }, 900);
+  /* a notice, a fight's bar or the rift's clock comes and goes with no event to hear: a cheap
+     look six times a second keeps the column's rows true while one of them changes */
+  setInterval(function () { if (live) { seatColumn(); chipRows(); statusInk(); noteSeat(); if (!capFrame) capFollow(); } }, 160);
+  /* a card rewritten by the game puts its chips back in the name row: take them out again at
+     once, before the next frame, rather than up to a tick later */
+  if (window.MutationObserver) {
+    var chips = new MutationObserver(function () { if (live) { chipRows(); statusInk(); } });
+    ['target', 'monpanel'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) chips.observe(el, { childList: true });
+    });
+  }
   window.addEventListener('resize', setK);
 
   window.__pmpLayout = {
