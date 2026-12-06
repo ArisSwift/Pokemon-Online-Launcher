@@ -1104,8 +1104,10 @@
     if (!(s.d >= 0)) {
       return {
         text: '\u2013',
-        why: 'No spawn point of this one within ' + s.a + ' m' +
-          (s.hd >= 0 ? ', nearest at ' + s.hd + ' m' : '') + home
+        why: (s.nh
+          ? 'No ' + nameOf(n) + ' in this region'
+          : 'No spawn point of this one within ' + s.a + ' m' +
+            (s.hd >= 0 ? ', nearest at ' + s.hd + ' m' : '')) + home
       };
     }
     var pct = Math.round(s.p * 100);

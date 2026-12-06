@@ -1526,7 +1526,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
       if (best && (d > best.d || (d === best.d && best.rare === false))) continue;
       best = { x: p.x, z: p.z, d: d, hab: own ? (typeof p.hab === "string" ? p.hab : "") : "rare", rare: !own };
     }
-    if (!best) return null;
+    // A region with cells but none of them this species' is a different thing from a region
+    // the page has not laid yet, and the line says so: `none` is "not in this region", the
+    // way the game's own dex puts it, and null stays quiet.
+    if (!best) return pts.length ? { none: true } : null;
     best.place = placeName(best.x, best.z);
     return best;
   }
@@ -2504,9 +2507,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
           p: share,
           d: near ? Math.round(near.d) : -1,
           a: areaM,
-          w: home ? home.place : "",
-          h: home ? home.hab : "",
-          hd: home ? Math.round(home.d) : -1
+          w: home && !home.none ? home.place : "",
+          h: home && !home.none ? home.hab : "",
+          hd: home && !home.none ? Math.round(home.d) : -1,
+          nh: home && home.none ? 1 : 0
         });
         if (near && near.d <= RING_M) {
           blips.push({
@@ -2527,7 +2531,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       // none of them are out.
       if (listen >= 0 && slotNear[listen] === undefined && slotOut[listen] === undefined) {
         var coinN = watched[listen], coinHome = homes[coinN];
-        if (coinHome) {
+        if (coinHome && !coinHome.none) {
           habCoin = coinHome;
           var cell = spawnSide();
           if (coinHome.d - cell / 2 <= RING_M) {
@@ -2580,6 +2584,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
       // it is where one can turn up, not ground the species lives in.
       else if (habCoin && habCoin.d <= 30) read = "<b>" + pct + "</b> &middot; " + (habCoin.rare ? "on rare ground" : "in its habitat");
       else if (habCoin) read = "<b>" + pct + "</b> &middot; " + (habCoin.rare ? "rare " : "habitat ") + Math.round(habCoin.d) + " m";
+      // A species that lives nowhere in the region it is stood in: the game's own dex says
+      // "no {name} in this region", and "not out" would read as if one could be about.
+      else if (homes[watched[listen]] && homes[watched[listen]].none) read = "<b>" + pct + "</b> &middot; not in this region";
       else read = "<b>" + pct + "</b> &middot; not out";
     }
     else if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
@@ -5958,8 +5965,10 @@ mod tests {
 
     #[test]
     fn only_an_earned_pick_reaches_past_the_dial() {
+        // 25 is fully researched (20 points, the top level): the reach is the top of the
+        // game's own table now, so a copy without a pass has to have filled the page.
         let recs = serde_json::json!({
-            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 0},
+            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 254},
             "16": {"c": 1, "d": 0, "m": [], "f": 0}
         });
         assert_eq!(compute_reach(&[25], &recs), vec![25]);
@@ -5997,8 +6006,10 @@ mod tests {
 
     #[test]
     fn a_pass_opens_the_reach_but_never_for_a_legend() {
+        // 25 is fully researched (20 points, the top level): the reach is the top of the
+        // game's own table now, so a copy without a pass has to have filled the page.
         let recs = serde_json::json!({
-            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 0},
+            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 254},
             "16": {"c": 1, "d": 0, "m": [], "f": 0}
         });
         // Another trainer's copy, no pass: earned only, and a legend never.
