@@ -1099,21 +1099,34 @@
     if (!s) return null;
     var home = '';
     if (s.w) home = ' \u00B7 lives in ' + s.w + (s.h ? ' (' + s.h + ')' : '');
-    else if (s.h === 'rare') home = ' \u00B7 a rare find here';
+    else if (s.h === 'rare') home = ' \u00B7 a rare find here' +
+      (s.one ? ' \u00B7 1 in ' + s.one + ' on each return' : '');
     else if (s.h) home = ' \u00B7 a ' + s.h + ' dweller';
+    // Who stands on that ground the next time it comes back, worked out by the game's own
+    // roll before it is out. The channel only brings a wild back once nobody is within
+    // 66 m of its point, so the distance to walk off is said with it; waiting out the extra
+    // period loosens that to 30 m.
+    var next = '';
+    if (s.nx) next = ' \u00B7 next here: ' + nameOf(s.nx) +
+      (s.cw > 0 ? ' (step back ' + s.cw + ' m to let it come; a period later 30 m is enough)' : '');
+    // Nowhere in this region: the wiki's own table names the regions it does live in, a
+    // neighbour first because that is the one he can simply walk to.
+    var far = '';
+    if (s.at) far = (s.dn ? ' \u00B7 next door in ' : ' \u00B7 lives in ') + s.at +
+      (s.dm > 0 ? ' and ' + s.dm + ' more' : '');
     if (!(s.d >= 0)) {
       return {
         text: '\u2013',
         why: (s.nh
           ? 'No ' + nameOf(n) + ' in this region'
           : 'No spawn point of this one within ' + s.a + ' m' +
-            (s.hd >= 0 ? ', nearest at ' + s.hd + ' m' : '')) + home
+            (s.hd >= 0 ? ', nearest at ' + s.hd + ' m' : '')) + home + next + far
       };
     }
     var pct = Math.round(s.p * 100);
     return {
       text: '<b>' + pct + '%</b> \u00B7 ' + s.d + ' m',
-      why: pct + '% of the ' + s.a + ' m of ground around you brings it \u00B7 nearest ' + s.d + ' m away' + home
+      why: pct + '% of the ' + s.a + ' m of ground around you brings it \u00B7 nearest ' + s.d + ' m away' + home + next
     };
   }
 
