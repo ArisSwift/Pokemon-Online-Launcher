@@ -1191,7 +1191,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
   try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
   place(saved ? saved.x : window.innerWidth - 250, saved ? saved.y : window.innerHeight - 400);
 
-  // Off until asked for. F8 is the switch, read here in the page rather than as a
+  // Off until asked for. F10 is the switch, read here in the page rather than as a
   // window accelerator, so it stays quiet while the player is typing in chat.
   var shown = false;
   function setShown(on) {
@@ -1216,11 +1216,13 @@ const TRACKER_OVERLAY_JS: &str = r##"
     var tag = el.tagName;
     return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true;
   }
-  // F8 is the dial's own key: it folds the dial away and brings it back. It used to be
-  // Shift+], which is a stretch to reach with one hand while playing.
+  // F10 is the dial's own key: it folds the dial away and brings it back. It used to be
+  // Shift+], which is a stretch to reach with one hand while playing, then F8 until the
+  // game took F8 for its own screenshot. That read has no modifier check, so Shift+F8
+  // still shoots: the two keys cannot share one press.
   window.addEventListener("keydown", function (e) {
     if (typing(e.target)) return;
-    if (e.code !== "F8" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.code !== "F10" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
     setShown(!shown);
   }, true);

@@ -468,7 +468,7 @@
   window.__pczSet = setShown;
   window.__pczToggle = function () { setShown(!shown); };
 
-  // F7 is the card's own key, read in the page like the dial's F8, so it stays quiet
+  // F7 is the card's own key, read in the page like the dial's F10, so it stays quiet
   // while the player is typing in chat.
   window.addEventListener('keydown', function (e) {
     var t = e.target;

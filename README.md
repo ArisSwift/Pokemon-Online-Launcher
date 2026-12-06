@@ -19,7 +19,7 @@ I built it for myself. It works, so it is here.
 
 ## The scanner
 
-There is a radar for hunting with. Press `F8` in the game and a small pod appears in the corner, keeping an eye on the Pokemon you care about. The menu key on the pod opens the picker.
+There is a radar for hunting with. Press `F10` in the game and a small pod appears in the corner, keeping an eye on the Pokemon you care about. The menu key on the pod opens the picker.
 
 - Pick up to six Pokemon you have seen. Each gets its own colour from a small palette, and the dial marks it in that colour.
 - The picker is a grid of the Pokemon you have met, searchable by name or number and filterable by type. There is a switch for shinies only.
