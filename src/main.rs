@@ -1113,6 +1113,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "border:1px dashed color-mix(in srgb,var(--pin) 52%,transparent);background:transparent}",
     "#pkr .blip.area.tracked .sq{border:1.5px solid color-mix(in srgb,var(--pin) 78%,transparent);",
     "background:color-mix(in srgb,var(--pin) 7%,transparent)}",
+    // A habitat is ground too, and the same cell a swarm stands on: light blue, because it
+    // belongs to no pick, so it never reads as a wild or as one slot's own colour.
+    "#pkr .blip.hab .sq{border:1.5px dashed rgba(125,211,252,.8);",
+    "background:rgba(125,211,252,.07);box-shadow:inset 0 0 18px rgba(125,211,252,.16)}",
     "#pkr .blip.spot.special{z-index:1;opacity:.72}",
     "@keyframes pkrping{0%{transform:scale(1);opacity:.9}70%{transform:scale(2.6);opacity:0}100%{opacity:0}}",
     "#pkr .rims{position:absolute;inset:0;pointer-events:none}",
@@ -1381,13 +1385,134 @@ const TRACKER_OVERLAY_JS: &str = r##"
   // The game's own spawn points, read from the page it already runs. A point is where one
   // species comes back to, so it can be shown before the wild is out. Points are laid once
   // per region, so they are kept until the region changes or a few seconds have passed.
-  var spotsFor = { key: "", at: 0, list: [] };
+  var spotsFor = { key: "", at: 0, list: [], mine: false };
   // The last thing said to the window about the picks, so it is not told every frame.
   var spotsSent = 0;
   var spotsLast = "";
 
+  // ---- what comes next ------------------------------------------------------------
+  // Every wild the channel tells of carries an id of its spawn point and how many times
+  // that point has come back: id = gen * 4096 + point (`wildsync.ts` wildId, and the
+  // channel's own note on the wire says the same). So the next one at a point is one
+  // generation on, and the game's own roll says who that is before it stands there: the
+  // same formula the channel runs, asked of the page's own variety. Nothing is asked of
+  // the server, and only the region being stood in can answer.
+  // What `roll` reads besides the seed, the point and the appearance is the group that is
+  // out around it, so this is the game's best word rather than a promise: a point whose
+  // neighbours have changed since can bring someone else, and the level can come a little
+  // apart. It is said plainly, as a name, and never as a certainty.
+  var SLOTS = 4096;
+  var VIEW_CLEAR = 66;
+  var gensAt = {}, gensKey = "", nextFor = {};
+
+  function worldKey() {
+    try {
+      var wr = window.__wr;
+      return wr && wr.wd && wr.wd.key ? wr.wd.key : "";
+    } catch (e) { return ""; }
+  }
+
+  // The region being stood in, with its variety and its world: the same one spawnPoints
+  // reads, kept here so a prediction does not walk the list again.
+  function regionCtx() {
+    try {
+      var wr = window.__wr, rs = (wr && wr.regions) || [], here = worldKey();
+      for (var i = 0; i < rs.length; i++) if (rs[i] && rs[i].wd && rs[i].wd.key === here) return rs[i];
+    } catch (e) {}
+    return null;
+  }
+
+  // A species' name, off the region's own table (the dump's names travel with it). The
+  // dial has no other list to ask: the window's wiki names belong to the other page.
+  function nameOfNat(n) {
+    try {
+      var c = regionCtx(), nm = c && c.wd && c.wd.names;
+      if (!nm) return "";
+      var s = nm[n];
+      return typeof s === "string" ? s : "";
+    } catch (e) { return ""; }
+  }
+
+  // ---- where it lives, and how rare a rare is --------------------------------------
+  // Two things the page cannot read off the ground, handed over by the launcher from the
+  // wiki's own data file: every region each species spawns in (`g` the region keys, `h`
+  // each species' regions as indices into `g`, `l` the name of a region), and `o`, what
+  // one tier of rare is worth. Nothing else of the wiki comes here.
+  var lands = null;
+  window.__pkrLands = function (t) {
+    lands = t && t.g && t.h ? t : null;
+  };
+
+  function regionName(key) {
+    var s = lands && lands.l ? lands.l[key] : "";
+    return typeof s === "string" ? s : key;
+  }
+
+  // The regions a species lives in, leaving the one being stood in out. A neighbour comes
+  // first: it is the only one of them he can simply walk to, and the page says which those
+  // are (`__wr.wd.links`, an edge and a region key). `next` marks one.
+  function elsewhere(national) {
+    var out = [];
+    if (!lands || !lands.h) return out;
+    var list = lands.h[national];
+    if (!list || !list.length) return out;
+    var here = worldKey().replace(/^world:/, ""), near = {};
+    try {
+      var wr = window.__wr, wd = wr && wr.wd, links = (wd && wd.links) || [];
+      for (var i = 0; i < links.length; i++) {
+        var to = links[i] && links[i].to;
+        if (typeof to === "string") near[to.replace(/^world:/, "")] = 1;
+      }
+    } catch (e) {}
+    for (var j = 0; j < list.length; j++) {
+      var key = lands.g[list[j]];
+      if (typeof key !== "string" || !key || key === here) continue;
+      var name = regionName(key);
+      if (!name) continue;
+      out.push({ name: name, next: !!near[key] });
+    }
+    // Neighbours first, each side keeping the wiki's own order.
+    out.sort(function (a, b) { return (b.next ? 1 : 0) - (a.next ? 1 : 0); });
+    return out;
+  }
+
+  // A rare's tier as "1 in N": `o` is the chance a rare rides in with a spawn, so tier 1
+  // (0.005) is one return in two hundred. 0 means this copy has no table to say.
+  function oneIn(tier) {
+    if (!lands || !lands.o || !(tier >= 0)) return 0;
+    var p = lands.o[tier];
+    if (!(p > 0)) return 0;
+    return Math.round(1 / p);
+  }
+
+  // Who stands on point `k` the next time it comes back, as a national number (0: not
+  // known). Only a point whose last appearance was seen can answer: the generation is
+  // what the id said, and a point never seen has none to go on.
+  function nextAt(k) {
+    if (!spotsFor.mine) return 0;
+    var c = regionCtx();
+    if (!c || !c.variety || !c.world || gensAt[k] === undefined) return 0;
+    var w = c.world, v = c.variety, gen = gensAt[k] + 1;
+    var hit = nextFor[k];
+    if (hit && hit.gen === gen && hit.day === w.day && hit.phase === w.dayPhase) return hit.nx;
+    var nx = 0;
+    try {
+      // The clock the spawn is rolled on (variety.ts roll): the day, the hour's quarter
+      // and the year's day, all off the region's own world.
+      var r = v.roll(k, gen, { day: w.day, dayPhase: w.dayPhase, yearDay: w.yearDay },
+        function (area) { return v.titanFree(w, area); });
+      if (r && r.national) nx = r.national;
+    } catch (e) { nx = 0; }
+    nextFor[k] = { gen: gen, day: w.day, phase: w.dayPhase, nx: nx };
+    return nx;
+  }
+
   function keep(w) {
     if (!w || w.id == null || w.national == null) return;
+    var key = worldKey();
+    if (key !== gensKey) { gensKey = key; gensAt = {}; nextFor = {}; }
+    var pt = w.id % SLOTS, gn = (w.id - pt) / SLOTS;
+    if (gensAt[pt] === undefined || gensAt[pt] < gn) gensAt[pt] = gn;
     wilds[w.id] = { id: w.id, national: w.national, level: w.level, x: w.x, z: w.z, shiny: w.shiny === true };
   }
 
@@ -1457,6 +1582,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
       }
     } catch (e) { list = []; }
     spotsFor.list = list.length ? list : first;
+    // Whether that list is the region being stood in: a prediction is only ever about a
+    // point of this region's own variety, so the other's list answers no question.
+    spotsFor.mine = !!list.length;
     return spotsFor.list;
   }
 
@@ -1473,6 +1601,89 @@ const TRACKER_OVERLAY_JS: &str = r##"
       if (pd <= beyond || (best && pd >= best.d)) continue;
       best = { x: p.x, z: p.z, d: pd };
     }
+    return best;
+  }
+
+  // The name of the place a spot stands in, out of the game's own story table. Empty when
+  // the page has no such table yet, so every caller has to cope with a blank.
+  function placeName(x, z) {
+    try {
+      var wr = window.__wr;
+      if (wr && wr.story && typeof wr.story.placeAt === "function") {
+        var said = wr.story.placeAt(x, z);
+        if (typeof said === "string") return said;
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  // Whether a point can lay a species: its own, or one of the rares it carries. A rare is
+  // not laid as a group of its own; it rides another species' cell and turns up there now
+  // and then (`rares`, one entry per rare with its tier, out of the game's niche tables).
+  // Ditto is the case he hit: two caught, not one cell of its own in the region.
+  function lays(p, national) {
+    if (p.national === national) return true;
+    var rs = p.rares;
+    if (!rs || !rs.length) return false;
+    for (var i = 0; i < rs.length; i++) if (rs[i] && rs[i].national === national) return true;
+    return false;
+  }
+
+  // Where a species lives, far or near, whether or not any of it is out. The game's own
+  // dial falls back to this instead of going blank when nothing is about, so ours does
+  // too: a point is ground, not a wild, and it is the only honest thing to point at when
+  // every one of them is asleep. The `hab` word comes off the point itself, except on a
+  // cell that only carries it as a rare: that word belongs to the host, so the mark says
+  // `rare` instead of naming a habitat the species does not live in.
+  function habitatOf(national) {
+    var pts = spawnPoints(), best = null;
+    for (var i = 0; i < pts.length; i++) {
+      var p = pts[i];
+      if (!p || p.tame || p.herd !== undefined) continue;
+      if (p.x === undefined || p.z === undefined) continue;
+      var own = p.national === national;
+      if (!own && !lays(p, national)) continue;
+      var dx = p.x - you.x, dz = p.z - you.z;
+      var d = Math.sqrt(dx * dx + dz * dz);
+      // Nearest wins; at the same distance a cell it lives in beats one that only carries
+      // it as a rare.
+      if (best && (d > best.d || (d === best.d && best.rare === false))) continue;
+      // Which tier of rare it is on a cell that only carries it: the line reads that off
+      // the wiki's odds, because a rare cell nearly always brings its host back instead.
+      var tier = -1;
+      if (!own && p.rares) {
+        for (var ri = 0; ri < p.rares.length; ri++) {
+          if (p.rares[ri] && p.rares[ri].national === national) { tier = p.rares[ri].tier; break; }
+        }
+      }
+      best = {
+        k: i, x: p.x, z: p.z, d: d, tier: tier,
+        hab: own ? (typeof p.hab === "string" ? p.hab : "") : "rare", rare: !own
+      };
+    }
+    // A region with cells but none of them this species' is a different thing from a region
+    // the page has not laid yet, and the line says so: `none` is "not in this region", the
+    // way the game's own dex puts it, and null stays quiet. The wiki then names the ones it
+    // does live in, a neighbour first, since that is the one he can walk to.
+    if (!best) {
+      if (!pts.length) return null;
+      var other = elsewhere(national), first = other[0] || null;
+      return {
+        none: true,
+        at: first ? first.name : "",
+        near: first ? first.next : false,
+        more: first ? other.length - 1 : 0
+      };
+    }
+    best.place = placeName(best.x, best.z);
+    // A rare cell is not the species' ground: the next thing there is nearly always the
+    // host, so the odds it turns up are the honest thing to say instead of its name.
+    best.one = best.rare ? oneIn(best.tier) : 0;
+    // Who comes to that cell next, when the cell's last appearance was seen: the name the
+    // game itself would give, read off its own roll. `nx` is that species, and `nm` its
+    // name (empty when the region has no table for it).
+    best.nx = best.rare ? 0 : nextAt(best.k);
+    best.nm = best.nx ? nameOfNat(best.nx) : "";
     return best;
   }
 
@@ -1640,12 +1851,15 @@ const TRACKER_OVERLAY_JS: &str = r##"
         var t = JSON.parse(data);
         if (t && t.op === "track" && t.species instanceof Array) {
           // Ours is already merged; the game's own replaces what it had, and is merged
-          // back in straight away.
+          // back in straight away. "Straight away" means one tick, not here: the channel
+          // keeps the last list it hears, and a send from inside this hook goes out
+          // before the game's own message does, so the game's list would land last and
+          // wipe ours. Answering on the next tick puts ours after theirs.
           if (!ours) {
             gameTrack = t.species.slice(0, 8);
             sentTrack = gameTrack.join(",");
             sentOn = this;
-            tellTrack();
+            setTimeout(function () { tellTrack(); }, 0);
           }
         }
       } catch (e) {}
@@ -2138,6 +2352,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     // Each watched species' share of the spawn ground around the player, for the dial's
     // read line and the window's odds.
     var spotPct = {};
+    // The tapped coin's habitat, when nothing of it is out: the dial points at the place
+    // it lives and the reading line names it. Set again on every frame it still holds.
+    var habCoin = null;
     // How close each slot's own species is, so a tapped coin can tick on its distance.
     var slotNear = [], slotOut = [];
     // The dial's up is north, the player's facing is radians about +x, so 90 turns
@@ -2428,8 +2645,13 @@ const TRACKER_OVERLAY_JS: &str = r##"
         }
       }
       var stats = [];
+      // Where each of them lives: the same points, read whole rather than only inside the
+      // odds circle, so a species with none of its ground near still has a place to say.
+      var homes = {};
       for (var wi = 0; wi < watched.length; wi++) {
         var near = were[wi];
+        var home = habitatOf(watched[wi]);
+        homes[watched[wi]] = home;
         var share = total ? (counts[watched[wi]] || 0) / total : 0;
         // The tapped coin's share is read out on the dial, so it is kept here by species.
         spotPct[watched[wi]] = share;
@@ -2437,7 +2659,21 @@ const TRACKER_OVERLAY_JS: &str = r##"
           n: watched[wi],
           p: share,
           d: near ? Math.round(near.d) : -1,
-          a: areaM
+          a: areaM,
+          w: home && !home.none ? home.place : "",
+          h: home && !home.none ? home.hab : "",
+          hd: home && !home.none ? Math.round(home.d) : -1,
+          nh: home && home.none ? 1 : 0,
+          // Who comes to that nearest ground next (0: not known), and how many metres he
+          // has to be off it for the channel to bring it back (-1: not asked).
+          nx: home && !home.none && home.nx ? home.nx : 0,
+          cw: home && !home.none && home.nx ? Math.max(0, Math.ceil(VIEW_CLEAR - home.d)) : -1,
+          // A rare cell's odds as "1 in N" (0: not a rare cell, or no table), and, when it
+          // lives nowhere here, the first region it does (-1 "next door") and how many more.
+          one: home && !home.none && home.one ? home.one : 0,
+          at: home && home.none && home.at ? home.at : "",
+          dn: home && home.none && home.near ? 1 : 0,
+          dm: home && home.none ? home.more : 0
         });
         if (near && near.d <= RING_M) {
           blips.push({
@@ -2447,6 +2683,45 @@ const TRACKER_OVERLAY_JS: &str = r##"
             pin: PINS[wi],
             spot: true
           });
+        }
+      }
+      // A tapped coin with nothing of it out and nothing of it traced: point at the place
+      // it lives instead of going blank, the way the game's own dial does. That place is a
+      // spawn cell the species comes back to, so it is drawn as ground: the same square a
+      // swarm gets, in the habitat blue. Only the coin he tapped ever gets one; it is not
+      // a mark of its own. Past the ring the cell would be a speck, so a dashed arc carries
+      // the bearing instead, and inside 30 m the word says it: you are standing in it and
+      // none of them are out.
+      if (listen >= 0 && slotNear[listen] === undefined && slotOut[listen] === undefined) {
+        var coinN = watched[listen], coinHome = homes[coinN];
+        if (coinHome && !coinHome.none) {
+          habCoin = coinHome;
+          var cell = spawnSide();
+          if (coinHome.d - cell / 2 <= RING_M) {
+            for (var bi = blips.length - 1; bi >= 0; bi--) {
+              if (blips[bi].id === "spot-" + coinN) blips.splice(bi, 1);
+            }
+            blips.push({
+              id: "hab-" + coinN,
+              area: true,
+              hab: true,
+              x: MID + ((coinHome.x - you.x) / RING_M) * SPAN,
+              y: MID + ((coinHome.z - you.z) / RING_M) * SPAN,
+              r: (cell / 2 / RING_M) * SPAN
+            });
+          } else {
+            var cTurn = (Math.atan2(coinHome.x - you.x, -(coinHome.z - you.z)) * 180) / Math.PI;
+            var cA = ((cTurn - 90) * Math.PI) / 180, cHalf = (16 * Math.PI) / 360, cRim = 76;
+            rims.push({
+              id: "hab-" + coinN,
+              ang: cTurn,
+              pin: PINS[listen],
+              dash: true,
+              d: "M " + (MID + cRim * Math.cos(cA - cHalf)).toFixed(2) + " " + (MID + cRim * Math.sin(cA - cHalf)).toFixed(2) +
+                " A " + cRim + " " + cRim + " 0 0 1 " + (MID + cRim * Math.cos(cA + cHalf)).toFixed(2) + " " +
+                (MID + cRim * Math.sin(cA + cHalf)).toFixed(2)
+            });
+          }
         }
       }
       var saidSpots = JSON.stringify(stats);
@@ -2464,8 +2739,35 @@ const TRACKER_OVERLAY_JS: &str = r##"
     var tp = listen >= 0 ? spotPct[watched[listen]] : undefined;
     if (tp !== undefined) {
       var pct = Math.round(tp * 100) + "%";
+      // Nothing of it out and nothing of it traced: the nearest ground it comes back to,
+      // and, when that cell's last appearance was seen, who stands there next. The channel
+      // only brings a wild back once nobody is within 66 m of its point (VIEW_RADIUS 60 +
+      // VIEW_SLACK 6), so the line also says how far to step back for it to happen: a cell
+      // watched at close range stays empty however long he waits on it.
+      var away = habCoin && habCoin.nm ? Math.ceil(VIEW_CLEAR - habCoin.d) : 0;
+      // A rare cell nearly always brings its host back instead, so it is told as odds and
+      // not as a name: "1 in 200" is the shape a hunt is read in.
+      var rareWord = habCoin && habCoin.one ? " &middot; 1 in " + habCoin.one : "";
       if (slotNear[listen] !== undefined) read = "<b>" + pct + "</b> &middot; " + Math.round(slotNear[listen]) + " m";
       else if (slotOut[listen] !== undefined) read = "<b>" + pct + "</b> &middot; out " + Math.round(slotOut[listen]) + " m";
+      // Nothing of it out: the place it lives, the same fallback the game's own dial has.
+      // Its closest ground is always somewhere in the region, so this is a distance he can
+      // walk to rather than a dead line. A cell that only carries it as a rare is said so:
+      // it is where one can turn up, not ground the species lives in.
+      else if (habCoin && habCoin.nm) {
+        read = "<b>" + pct + "</b> &middot; " + Math.round(habCoin.d) + " m &middot; next " + habCoin.nm +
+          (away > 0 ? " &middot; " + away + " m back" : "");
+      }
+      else if (habCoin && habCoin.d <= 30) read = "<b>" + pct + "</b> &middot; " + (habCoin.rare ? "on rare ground" : "in its habitat") + rareWord;
+      else if (habCoin) read = "<b>" + pct + "</b> &middot; " + (habCoin.rare ? "rare " : "habitat ") + Math.round(habCoin.d) + " m" + rareWord;
+      // Nowhere here at all: the wiki names the regions it does live in. A neighbour is
+      // called next door, because that is the one he can simply walk to.
+      else if (homes[watched[listen]] && homes[watched[listen]].none) {
+        var gone = homes[watched[listen]];
+        read = "<b>" + pct + "</b> &middot; " + (gone.at
+          ? "not here &middot; " + (gone.near ? "next door: " : "lives in ") + gone.at
+          : "not in this region");
+      }
       else read = "<b>" + pct + "</b> &middot; not out";
     }
     else if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
@@ -2530,12 +2832,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
         held[r.id] = true;
         arc.setAttribute("d", r.d);
         arc.style.stroke = r.pin;
-        // Followed, the arc is heavier and glows wider so it can be picked out of a rim
-        // with a swarm and a roamer on it.
-        // Followed, the arc is heavier and glows wider so it can be picked out of a rim
-        // with a swarm and a roamer on it.
-        arc.style.strokeWidth = "5";
-        arc.style.opacity = ".8";
+        // A habitat is a place, not a wild: broken up, and quieter, so a rim with one of
+        // each reads as two different kinds of thing.
+        arc.style.strokeDasharray = r.dash ? "6 6" : "none";
+        arc.style.strokeWidth = r.dash ? "4" : "5";
+        arc.style.opacity = r.dash ? ".55" : ".8";
         arc.style.filter = "drop-shadow(0 0 5px " + r.pin + ")";
       }
       for (var rid in rimNodes) {
@@ -2565,7 +2866,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       // Said every frame, not once: following a notice has to light it up without the
       // dial being rebuilt.
       el.className = (b.area ? "blip area" : b.spot ? "blip spot" : b.special ? "blip special" : b.rim ? "blip rim" : "blip") +
-        (b.tracked ? " tracked" : "") + (b.spot && b.special ? " special" : "");
+        (b.tracked ? " tracked" : "") + (b.spot && b.special ? " special" : "") + (b.hab ? " hab" : "");
       live[b.id] = true;
       el.style.left = b.x + "px";
       el.style.top = b.y + "px";
@@ -4619,7 +4920,9 @@ fn save_opts() {
     let _ = std::fs::write(opts_file(), text);
 }
 
-/// Cut the wiki's data file down to the national number to name map. Forms are dropped:
+/// Cut the wiki's data file down to what the radar reads: each species' name and types
+/// (the window's book), the regions it spawns in (the radar names one when the species is
+/// not in the region being stood in), and what a rare's tier is worth. Forms are dropped:
 /// a Mega is not something the radar can meet in the grass.
 fn wiki_compact(text: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
@@ -4632,6 +4935,12 @@ fn wiki_compact(text: &str) -> Option<String> {
         .cloned()
         .unwrap_or_default();
     let mut map = serde_json::Map::new();
+    // Every region the wiki names, once, in the order it first turns up. A species' home
+    // list holds indices into this instead of spellings, which keeps the map small enough
+    // to send to the page in one go.
+    let mut keys: Vec<String> = Vec::new();
+    let mut labels = serde_json::Map::new();
+    let mut homes = serde_json::Map::new();
     for row in species {
         if row.get("form").is_some() {
             continue;
@@ -4654,21 +4963,63 @@ fn wiki_compact(text: &str) -> Option<String> {
                 }
             }
         }
+        // Where it lives. One entry per place, so the regions are folded down; the order
+        // the wiki lists them in runs from its lowest levels to its highest, which is the
+        // order worth naming.
+        let mut home: Vec<u64> = Vec::new();
+        if let Some(list) = row.get("spawns").and_then(serde_json::Value::as_array) {
+            for one in list {
+                let Some(key) = one.get("region").and_then(serde_json::Value::as_str) else {
+                    continue;
+                };
+                if key.is_empty() {
+                    continue;
+                }
+                let index = match keys.iter().position(|held| held == key) {
+                    Some(index) => index,
+                    None => {
+                        keys.push(key.to_string());
+                        if let Some(label) = one.get("name").and_then(serde_json::Value::as_str) {
+                            labels.insert(key.to_string(), serde_json::Value::from(label));
+                        }
+                        keys.len() - 1
+                    }
+                };
+                if !home.contains(&(index as u64)) {
+                    home.push(index as u64);
+                }
+            }
+        }
+        if !home.is_empty() {
+            homes.insert(number.to_string(), serde_json::Value::from(home));
+        }
         map.insert(number.to_string(), serde_json::json!([name, has]));
     }
     if map.is_empty() {
         return None;
     }
-    Some(serde_json::json!({ "v": 2, "t": kind_names, "c": kind_colors, "s": map }).to_string())
+    let odds = value
+        .get("rareOdds")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    Some(
+        serde_json::json!({
+            "v": 3, "t": kind_names, "c": kind_colors, "s": map,
+            "g": keys, "l": labels, "h": homes, "o": odds
+        })
+        .to_string(),
+    )
 }
 
 /// Read the cached map, if one was kept. Cheap enough to do at startup.
 fn load_wiki() {
     let Ok(text) = std::fs::read_to_string(wiki_file()) else { return };
     // Only the map the window reads now: a flat name list from before carried no types,
-    // so it is thrown away and fetched again.
+    // and the one before this carried no regions, so either is thrown away and fetched
+    // again.
     let Some(book) = serde_json::from_str::<serde_json::Value>(&text).ok() else { return };
-    if book.get("v").and_then(serde_json::Value::as_u64) != Some(2) {
+    if book.get("v").and_then(serde_json::Value::as_u64) != Some(3) {
         return;
     }
     if let Ok(mut held) = WIKI_NAMES.lock() {
@@ -4689,7 +5040,38 @@ fn pull_wiki() {
         send_wiki();
         send_dex();
         send_watched();
+        send_lands();
     });
+}
+
+/// Tell the game page where each species lives, and what a rare's tier is worth. The page
+/// has no wiki of its own, and these two are the only things the radar cannot read off the
+/// ground: the regions to name when the answer is "not here", and the odds a rare rides in
+/// with. It is a few dozen kilobytes, sent again whenever the wiki is read or the page
+/// loads.
+fn send_lands() {
+    let Some(names) = WIKI_NAMES.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    let Ok(book) = serde_json::from_str::<serde_json::Value>(&names) else {
+        return;
+    };
+    let lands = serde_json::json!({
+        "g": book.get("g").cloned().unwrap_or(serde_json::Value::Null),
+        "l": book.get("l").cloned().unwrap_or(serde_json::Value::Null),
+        "h": book.get("h").cloned().unwrap_or(serde_json::Value::Null),
+        "o": book.get("o").cloned().unwrap_or(serde_json::Value::Null),
+    });
+    let Ok(json) = serde_json::to_string(&lands) else { return };
+    let script = CefString::from(format!("window.__pkrLands && window.__pkrLands({json})").as_str());
+    if let Some(frame) = BROWSER
+        .lock()
+        .ok()
+        .and_then(|held| held.clone())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.execute_java_script(Some(&script), None, 0);
+    }
 }
 
 fn send_wiki() {
@@ -4937,9 +5319,12 @@ fn save_watched(list: Vec<u32>, colors: Vec<String>) {
     send_watched();
 }
 
-/// The research level the radar needs before it reaches past the dial. Six is where the
-/// game's own Pokédex lets a rare one through, so nothing here sees more than it does.
-const REACH_LEVEL: u32 = 6;
+/// The research level the radar needs before it reaches past the dial. Ten is the top of the
+/// game's own table (LEVEL_POINTS), so this is the full access he asked for, not a gate:
+/// his own account and a pass skip the check entirely, and only a friend's copy without one
+/// has to clear it (Aris, 2026-12-06: "I explicitly told u I want full access. The max the
+/// pokedex gives is 10 not 6").
+const REACH_LEVEL: u32 = 10;
 /// Points per level, from the game's own table: level 1 on sight, level 6 at eight.
 const LEVEL_POINTS: [u32; 11] = [0, 0, 1, 2, 4, 6, 8, 10, 12, 14, 16];
 
@@ -5716,6 +6101,9 @@ wrap_load_handler! {
             // the spawn ground are told here, or a copy that only has the pass sits locked
             // until the window is opened.
             send_opts();
+            // The wiki's region table, if this copy has one: the radar names a region off
+            // it, and has nothing to say without it.
+            send_lands();
 
             // Testing hook: turn the radar on and open its window at load, instead of
             // reaching for Shift+] and then the menu key.
@@ -5842,8 +6230,10 @@ mod tests {
 
     #[test]
     fn only_an_earned_pick_reaches_past_the_dial() {
+        // 25 is fully researched (20 points, the top level): the reach is the top of the
+        // game's own table now, so a copy without a pass has to have filled the page.
         let recs = serde_json::json!({
-            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 0},
+            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 254},
             "16": {"c": 1, "d": 0, "m": [], "f": 0}
         });
         assert_eq!(compute_reach(&[25], &recs), vec![25]);
@@ -5881,8 +6271,10 @@ mod tests {
 
     #[test]
     fn a_pass_opens_the_reach_but_never_for_a_legend() {
+        // 25 is fully researched (20 points, the top level): the reach is the top of the
+        // game's own table now, so a copy without a pass has to have filled the page.
         let recs = serde_json::json!({
-            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 0},
+            "25": {"c": 20, "d": 20, "m": [1, 2, 4, 6], "f": 254},
             "16": {"c": 1, "d": 0, "m": [], "f": 0}
         });
         // Another trainer's copy, no pass: earned only, and a legend never.
@@ -5897,15 +6289,19 @@ mod tests {
     fn the_wiki_is_cut_down_to_its_names_and_kinds() {
         let sample = r##"{
             "types":{"names":["Normal","Fire","Water"],"colors":["#a8a878","#f08030","#6890f0"]},
+            "rareOdds":[0.04,0.005],
             "species":[
-            {"n":1,"name":"Bulbasaur","types":[2,2],"genus":"Seed Pokemon"},
+            {"n":1,"name":"Bulbasaur","types":[2,2],"genus":"Seed Pokemon","spawns":[
+                {"region":"kanto","name":"Kanto","place":"Route 1"},
+                {"region":"pewter","name":"Pewter","place":"Route 2"},
+                {"region":"kanto","name":"Kanto","place":"Viridian Forest"}]},
             {"n":2,"name":"Ivysaur","form":{"base":1,"region":"mega"},"types":[2]},
             {"n":1025,"name":"Pecharunt","types":[3,7]},
             {"n":10322,"name":"Mega Tatsugiri","form":{"base":978,"region":"mega"},"types":[11]}
         ]}"##;
         let map = wiki_compact(sample).expect("a name map");
         let value: serde_json::Value = serde_json::from_str(&map).unwrap();
-        assert_eq!(value["v"], 2);
+        assert_eq!(value["v"], 3);
         assert_eq!(value["t"][1], "Fire");
         assert_eq!(value["c"][2], "#6890f0");
         assert_eq!(value["s"]["1"][0], "Bulbasaur");
@@ -5913,6 +6309,13 @@ mod tests {
         assert_eq!(value["s"]["1025"][1], serde_json::json!([3, 7]));
         assert!(value["s"].get("2").is_none(), "a form is not met in the grass");
         assert!(value["s"].get("10322").is_none());
+        // Where it lives: each region once, in the order the wiki lists it, and each
+        // species' homes are indices into that list.
+        assert_eq!(value["g"], serde_json::json!(["kanto", "pewter"]));
+        assert_eq!(value["l"]["kanto"], "Kanto");
+        assert_eq!(value["h"]["1"], serde_json::json!([0, 1]), "two places, one region");
+        assert!(value["h"].get("1025").is_none(), "a species with no ground has no homes");
+        assert_eq!(value["o"], serde_json::json!([0.04, 0.005]));
     }
 
     #[test]
