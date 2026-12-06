@@ -1113,6 +1113,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
     "border:1px dashed color-mix(in srgb,var(--pin) 52%,transparent);background:transparent}",
     "#pkr .blip.area.tracked .sq{border:1.5px solid color-mix(in srgb,var(--pin) 78%,transparent);",
     "background:color-mix(in srgb,var(--pin) 7%,transparent)}",
+    // A habitat is ground too, and the same cell a swarm stands on: light blue, because it
+    // belongs to no pick, so it never reads as a wild or as one slot's own colour.
+    "#pkr .blip.hab .sq{border:1.5px dashed rgba(125,211,252,.8);",
+    "background:rgba(125,211,252,.07);box-shadow:inset 0 0 18px rgba(125,211,252,.16)}",
     "#pkr .blip.spot.special{z-index:1;opacity:.72}",
     "@keyframes pkrping{0%{transform:scale(1);opacity:.9}70%{transform:scale(2.6);opacity:0}100%{opacity:0}}",
     "#pkr .rims{position:absolute;inset:0;pointer-events:none}",
@@ -1476,6 +1480,39 @@ const TRACKER_OVERLAY_JS: &str = r##"
     return best;
   }
 
+  // The name of the place a spot stands in, out of the game's own story table. Empty when
+  // the page has no such table yet, so every caller has to cope with a blank.
+  function placeName(x, z) {
+    try {
+      var wr = window.__wr;
+      if (wr && wr.story && typeof wr.story.placeAt === "function") {
+        var said = wr.story.placeAt(x, z);
+        if (typeof said === "string") return said;
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  // Where a species lives, far or near, whether or not any of it is out. The game's own
+  // dial falls back to this instead of going blank when nothing is about, so ours does
+  // too: a point is ground, not a wild, and it is the only honest thing to point at when
+  // every one of them is asleep. The `hab` word comes off the point itself.
+  function habitatOf(national) {
+    var pts = spawnPoints(), best = null;
+    for (var i = 0; i < pts.length; i++) {
+      var p = pts[i];
+      if (!p || p.national !== national || p.tame || p.herd !== undefined) continue;
+      if (p.x === undefined || p.z === undefined) continue;
+      var dx = p.x - you.x, dz = p.z - you.z;
+      var d = Math.sqrt(dx * dx + dz * dz);
+      if (best && d >= best.d) continue;
+      best = { x: p.x, z: p.z, d: d, hab: typeof p.hab === "string" ? p.hab : "" };
+    }
+    if (!best) return null;
+    best.place = placeName(best.x, best.z);
+    return best;
+  }
+
   // The nearest points of one species, for drawing where it comes back to. The whole of
   // its own spawn ground is the honest answer to "the swarm is that way but not here".
   function speciesSpots(national, want) {
@@ -1640,12 +1677,15 @@ const TRACKER_OVERLAY_JS: &str = r##"
         var t = JSON.parse(data);
         if (t && t.op === "track" && t.species instanceof Array) {
           // Ours is already merged; the game's own replaces what it had, and is merged
-          // back in straight away.
+          // back in straight away. "Straight away" means one tick, not here: the channel
+          // keeps the last list it hears, and a send from inside this hook goes out
+          // before the game's own message does, so the game's list would land last and
+          // wipe ours. Answering on the next tick puts ours after theirs.
           if (!ours) {
             gameTrack = t.species.slice(0, 8);
             sentTrack = gameTrack.join(",");
             sentOn = this;
-            tellTrack();
+            setTimeout(function () { tellTrack(); }, 0);
           }
         }
       } catch (e) {}
@@ -2138,6 +2178,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     // Each watched species' share of the spawn ground around the player, for the dial's
     // read line and the window's odds.
     var spotPct = {};
+    // The tapped coin's habitat, when nothing of it is out: the dial points at the place
+    // it lives and the reading line names it. Set again on every frame it still holds.
+    var habCoin = null;
     // How close each slot's own species is, so a tapped coin can tick on its distance.
     var slotNear = [], slotOut = [];
     // The dial's up is north, the player's facing is radians about +x, so 90 turns
@@ -2428,8 +2471,13 @@ const TRACKER_OVERLAY_JS: &str = r##"
         }
       }
       var stats = [];
+      // Where each of them lives: the same points, read whole rather than only inside the
+      // odds circle, so a species with none of its ground near still has a place to say.
+      var homes = {};
       for (var wi = 0; wi < watched.length; wi++) {
         var near = were[wi];
+        var home = habitatOf(watched[wi]);
+        homes[watched[wi]] = home;
         var share = total ? (counts[watched[wi]] || 0) / total : 0;
         // The tapped coin's share is read out on the dial, so it is kept here by species.
         spotPct[watched[wi]] = share;
@@ -2437,7 +2485,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
           n: watched[wi],
           p: share,
           d: near ? Math.round(near.d) : -1,
-          a: areaM
+          a: areaM,
+          w: home ? home.place : "",
+          h: home ? home.hab : "",
+          hd: home ? Math.round(home.d) : -1
         });
         if (near && near.d <= RING_M) {
           blips.push({
@@ -2447,6 +2498,45 @@ const TRACKER_OVERLAY_JS: &str = r##"
             pin: PINS[wi],
             spot: true
           });
+        }
+      }
+      // A tapped coin with nothing of it out and nothing of it traced: point at the place
+      // it lives instead of going blank, the way the game's own dial does. That place is a
+      // spawn cell the species comes back to, so it is drawn as ground: the same square a
+      // swarm gets, in the habitat blue. Only the coin he tapped ever gets one; it is not
+      // a mark of its own. Past the ring the cell would be a speck, so a dashed arc carries
+      // the bearing instead, and inside 30 m the word says it: you are standing in it and
+      // none of them are out.
+      if (listen >= 0 && slotNear[listen] === undefined && slotOut[listen] === undefined) {
+        var coinN = watched[listen], coinHome = homes[coinN];
+        if (coinHome) {
+          habCoin = coinHome;
+          var cell = spawnSide();
+          if (coinHome.d - cell / 2 <= RING_M) {
+            for (var bi = blips.length - 1; bi >= 0; bi--) {
+              if (blips[bi].id === "spot-" + coinN) blips.splice(bi, 1);
+            }
+            blips.push({
+              id: "hab-" + coinN,
+              area: true,
+              hab: true,
+              x: MID + ((coinHome.x - you.x) / RING_M) * SPAN,
+              y: MID + ((coinHome.z - you.z) / RING_M) * SPAN,
+              r: (cell / 2 / RING_M) * SPAN
+            });
+          } else {
+            var cTurn = (Math.atan2(coinHome.x - you.x, -(coinHome.z - you.z)) * 180) / Math.PI;
+            var cA = ((cTurn - 90) * Math.PI) / 180, cHalf = (16 * Math.PI) / 360, cRim = 76;
+            rims.push({
+              id: "hab-" + coinN,
+              ang: cTurn,
+              pin: PINS[listen],
+              dash: true,
+              d: "M " + (MID + cRim * Math.cos(cA - cHalf)).toFixed(2) + " " + (MID + cRim * Math.sin(cA - cHalf)).toFixed(2) +
+                " A " + cRim + " " + cRim + " 0 0 1 " + (MID + cRim * Math.cos(cA + cHalf)).toFixed(2) + " " +
+                (MID + cRim * Math.sin(cA + cHalf)).toFixed(2)
+            });
+          }
         }
       }
       var saidSpots = JSON.stringify(stats);
@@ -2466,6 +2556,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
       var pct = Math.round(tp * 100) + "%";
       if (slotNear[listen] !== undefined) read = "<b>" + pct + "</b> &middot; " + Math.round(slotNear[listen]) + " m";
       else if (slotOut[listen] !== undefined) read = "<b>" + pct + "</b> &middot; out " + Math.round(slotOut[listen]) + " m";
+      // Nothing of it out: the place it lives, the same fallback the game's own dial has.
+      // Its closest ground is always somewhere in the region, so this is a distance he can
+      // walk to rather than a dead line.
+      else if (habCoin && habCoin.d <= 30) read = "<b>" + pct + "</b> &middot; in its habitat";
+      else if (habCoin) read = "<b>" + pct + "</b> &middot; habitat " + Math.round(habCoin.d) + " m";
       else read = "<b>" + pct + "</b> &middot; not out";
     }
     else if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";
@@ -2530,12 +2625,11 @@ const TRACKER_OVERLAY_JS: &str = r##"
         held[r.id] = true;
         arc.setAttribute("d", r.d);
         arc.style.stroke = r.pin;
-        // Followed, the arc is heavier and glows wider so it can be picked out of a rim
-        // with a swarm and a roamer on it.
-        // Followed, the arc is heavier and glows wider so it can be picked out of a rim
-        // with a swarm and a roamer on it.
-        arc.style.strokeWidth = "5";
-        arc.style.opacity = ".8";
+        // A habitat is a place, not a wild: broken up, and quieter, so a rim with one of
+        // each reads as two different kinds of thing.
+        arc.style.strokeDasharray = r.dash ? "6 6" : "none";
+        arc.style.strokeWidth = r.dash ? "4" : "5";
+        arc.style.opacity = r.dash ? ".55" : ".8";
         arc.style.filter = "drop-shadow(0 0 5px " + r.pin + ")";
       }
       for (var rid in rimNodes) {
@@ -2565,7 +2659,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       // Said every frame, not once: following a notice has to light it up without the
       // dial being rebuilt.
       el.className = (b.area ? "blip area" : b.spot ? "blip spot" : b.special ? "blip special" : b.rim ? "blip rim" : "blip") +
-        (b.tracked ? " tracked" : "") + (b.spot && b.special ? " special" : "");
+        (b.tracked ? " tracked" : "") + (b.spot && b.special ? " special" : "") + (b.hab ? " hab" : "");
       live[b.id] = true;
       el.style.left = b.x + "px";
       el.style.top = b.y + "px";
@@ -4937,9 +5031,12 @@ fn save_watched(list: Vec<u32>, colors: Vec<String>) {
     send_watched();
 }
 
-/// The research level the radar needs before it reaches past the dial. Six is where the
-/// game's own Pokédex lets a rare one through, so nothing here sees more than it does.
-const REACH_LEVEL: u32 = 6;
+/// The research level the radar needs before it reaches past the dial. Ten is the top of the
+/// game's own table (LEVEL_POINTS), so this is the full access he asked for, not a gate:
+/// his own account and a pass skip the check entirely, and only a friend's copy without one
+/// has to clear it (Aris, 2026-12-06: "I explicitly told u I want full access. The max the
+/// pokedex gives is 10 not 6").
+const REACH_LEVEL: u32 = 10;
 /// Points per level, from the game's own table: level 1 on sight, level 6 at eight.
 const LEVEL_POINTS: [u32; 11] = [0, 0, 1, 2, 4, 6, 8, 10, 12, 14, 16];
 

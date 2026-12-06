@@ -1091,14 +1091,26 @@
   }
 
   // The odds a pick wears in the list, from the ground the game reports around the player.
+  // Its habitat rides along: the nearest place it lives anywhere in the region, which is
+  // the thing worth knowing when none of it is out. A place is not ground counted for
+  // odds, so it is named in the tooltip rather than mixed into the figure.
   function oddsFor(n) {
     var s = spotsBy[n];
     if (!s) return null;
-    if (!(s.d >= 0)) return { text: '\u2013', why: 'No spawn point of this one within ' + s.a + ' m' };
+    var home = '';
+    if (s.w) home = ' \u00B7 lives in ' + s.w + (s.h ? ' (' + s.h + ')' : '');
+    else if (s.h) home = ' \u00B7 a ' + s.h + ' dweller';
+    if (!(s.d >= 0)) {
+      return {
+        text: '\u2013',
+        why: 'No spawn point of this one within ' + s.a + ' m' +
+          (s.hd >= 0 ? ', nearest at ' + s.hd + ' m' : '') + home
+      };
+    }
     var pct = Math.round(s.p * 100);
     return {
       text: '<b>' + pct + '%</b> \u00B7 ' + s.d + ' m',
-      why: pct + '% of the ' + s.a + ' m of ground around you brings it \u00B7 nearest ' + s.d + ' m away'
+      why: pct + '% of the ' + s.a + ' m of ground around you brings it \u00B7 nearest ' + s.d + ' m away' + home
     };
   }
 
@@ -1336,7 +1348,16 @@
     if (list && list.length) {
       for (var i = 0; i < list.length; i++) {
         var s = list[i];
-        if (s && s.n) spotsBy[s.n] = { p: Number(s.p) || 0, d: Number(s.d), a: Number(s.a) || 0 };
+        if (s && s.n) {
+          spotsBy[s.n] = {
+            p: Number(s.p) || 0,
+            d: Number(s.d),
+            a: Number(s.a) || 0,
+            w: typeof s.w === 'string' ? s.w : '',
+            h: typeof s.h === 'string' ? s.h : '',
+            hd: s.hd === undefined ? -1 : Number(s.hd)
+          };
+        }
       }
     }
     renderWatch();
