@@ -1493,20 +1493,38 @@ const TRACKER_OVERLAY_JS: &str = r##"
     return "";
   }
 
+  // Whether a point can lay a species: its own, or one of the rares it carries. A rare is
+  // not laid as a group of its own; it rides another species' cell and turns up there now
+  // and then (`rares`, one entry per rare with its tier, out of the game's niche tables).
+  // Ditto is the case he hit: two caught, not one cell of its own in the region.
+  function lays(p, national) {
+    if (p.national === national) return true;
+    var rs = p.rares;
+    if (!rs || !rs.length) return false;
+    for (var i = 0; i < rs.length; i++) if (rs[i] && rs[i].national === national) return true;
+    return false;
+  }
+
   // Where a species lives, far or near, whether or not any of it is out. The game's own
   // dial falls back to this instead of going blank when nothing is about, so ours does
   // too: a point is ground, not a wild, and it is the only honest thing to point at when
-  // every one of them is asleep. The `hab` word comes off the point itself.
+  // every one of them is asleep. The `hab` word comes off the point itself, except on a
+  // cell that only carries it as a rare: that word belongs to the host, so the mark says
+  // `rare` instead of naming a habitat the species does not live in.
   function habitatOf(national) {
     var pts = spawnPoints(), best = null;
     for (var i = 0; i < pts.length; i++) {
       var p = pts[i];
-      if (!p || p.national !== national || p.tame || p.herd !== undefined) continue;
+      if (!p || p.tame || p.herd !== undefined) continue;
       if (p.x === undefined || p.z === undefined) continue;
+      var own = p.national === national;
+      if (!own && !lays(p, national)) continue;
       var dx = p.x - you.x, dz = p.z - you.z;
       var d = Math.sqrt(dx * dx + dz * dz);
-      if (best && d >= best.d) continue;
-      best = { x: p.x, z: p.z, d: d, hab: typeof p.hab === "string" ? p.hab : "" };
+      // Nearest wins; at the same distance a cell it lives in beats one that only carries
+      // it as a rare.
+      if (best && (d > best.d || (d === best.d && best.rare === false))) continue;
+      best = { x: p.x, z: p.z, d: d, hab: own ? (typeof p.hab === "string" ? p.hab : "") : "rare", rare: !own };
     }
     if (!best) return null;
     best.place = placeName(best.x, best.z);
@@ -2558,9 +2576,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
       else if (slotOut[listen] !== undefined) read = "<b>" + pct + "</b> &middot; out " + Math.round(slotOut[listen]) + " m";
       // Nothing of it out: the place it lives, the same fallback the game's own dial has.
       // Its closest ground is always somewhere in the region, so this is a distance he can
-      // walk to rather than a dead line.
-      else if (habCoin && habCoin.d <= 30) read = "<b>" + pct + "</b> &middot; in its habitat";
-      else if (habCoin) read = "<b>" + pct + "</b> &middot; habitat " + Math.round(habCoin.d) + " m";
+      // walk to rather than a dead line. A cell that only carries it as a rare is said so:
+      // it is where one can turn up, not ground the species lives in.
+      else if (habCoin && habCoin.d <= 30) read = "<b>" + pct + "</b> &middot; " + (habCoin.rare ? "on rare ground" : "in its habitat");
+      else if (habCoin) read = "<b>" + pct + "</b> &middot; " + (habCoin.rare ? "rare " : "habitat ") + Math.round(habCoin.d) + " m";
       else read = "<b>" + pct + "</b> &middot; not out";
     }
     else if (hits && out !== null) read = "<b>" + hits + "</b> &middot; " + Math.round(nearest) + " m &middot; out " + Math.round(out) + " m";

@@ -1099,6 +1099,7 @@
     if (!s) return null;
     var home = '';
     if (s.w) home = ' \u00B7 lives in ' + s.w + (s.h ? ' (' + s.h + ')' : '');
+    else if (s.h === 'rare') home = ' \u00B7 a rare find here';
     else if (s.h) home = ' \u00B7 a ' + s.h + ' dweller';
     if (!(s.d >= 0)) {
       return {
