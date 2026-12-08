@@ -1,0 +1,5 @@
+// The executable's own icon. Windows reads it for the file in Explorer, the taskbar
+// button and the title bar. CEF's set_window_icon only exists on Linux, so on Windows
+// this resource is the only place the icon can come from: without it the exe and its
+// window both fall back to the generic blank-page icon.
+1 ICON "app.ico"

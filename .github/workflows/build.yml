@@ -84,6 +84,31 @@ jobs:
           }
           Write-Host "manifest embedded and checked"
 
+      # The icon is put into the exe by build.rs, which needs rc.exe from the Windows
+      # SDK. Read it back instead of trusting that: the shipped exe spent a release
+      # with the generic blank page because nothing ever checked.
+      - name: Icon (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $exe = (Resolve-Path target/release/pokem-online.exe).Path
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
+          if (-not $icon) { throw "pokem-online.exe carries no icon at all" }
+
+          $ours = $icon.ToBitmap()
+          $plain = [System.Drawing.SystemIcons]::Application.ToBitmap()
+          $same = $ours.Width -eq $plain.Width -and $ours.Height -eq $plain.Height
+          if ($same) {
+            for ($x = 0; $x -lt $ours.Width -and $same; $x++) {
+              for ($y = 0; $y -lt $ours.Height -and $same; $y++) {
+                if ($ours.GetPixel($x, $y).ToArgb() -ne $plain.GetPixel($x, $y).ToArgb()) { $same = $false }
+              }
+            }
+          }
+          if ($same) { throw "pokem-online.exe still shows the generic Windows icon" }
+          Write-Host "icon embedded and checked"
+
       # The CEF download ships an unstripped libcef.so on Linux: 1.4 GB here against
       # the 277 MB a stripped one takes. Debug symbols are not used at runtime, and
       # every distro package of CEF is stripped, so strip it before it is packaged.
