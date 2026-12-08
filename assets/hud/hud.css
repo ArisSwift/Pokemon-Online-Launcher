@@ -4281,6 +4281,10 @@ html.pmphud #menubar:has(> button[data-open='tourney']:not([hidden])) > button[d
 }
 html.pmphud #menubar > button[data-win='bag'] { order: 31 !important; }
 html.pmphud #menubar > button[data-win='dex'] { order: 32 !important; }
+
+/* Our Pokédex stands in for the game's page. With the HUD on, the game's own window must not paint at
+   all, not even the frame before the overlay mounts: hide it from the moment it is created. */
+html.pmphud body > .window[data-win='dex'] { visibility: hidden !important; }
 html.pmphud #menubar > .settingsbtn { order: 41 !important; }
 html.pmphud #menubar > button[data-win='staff'] { order: 42 !important; }
 

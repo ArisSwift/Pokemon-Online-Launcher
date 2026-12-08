@@ -1024,6 +1024,33 @@ const HUD_SETTINGS_JS: &str = include_str!("../assets/hud/settings.js");
 /// These were only ever injected by hand while the skin was being made, so the app never had them.
 const HUD_LAYOUT_JS: &str = include_str!("../assets/hud/layout.js");
 
+/// The Pokédex skin: Aris's frame, the trainer card back's language, and every species read
+/// straight off the game's own dex (window.__wr.story). The frame PNG and the two fonts are
+/// inlined as data URIs when the page loads, so the binary carries everything and the page
+/// asks no server for them.
+const POKEDEX_CSS: &str = include_str!("../assets/pokedex/dex.css");
+const POKEDEX_JS: &str = include_str!("../assets/pokedex/dex.js");
+const POKEDEX_FRAME: &[u8] = include_bytes!("../assets/pokedex/frame.png");
+const POKEDEX_FONT_SPACE: &[u8] = include_bytes!("../assets/pokedex/fonts/space-grotesk.woff2");
+const POKEDEX_FONT_HANKEN: &[u8] = include_bytes!("../assets/pokedex/fonts/hanken-grotesk.woff2");
+
+/// A data URI for an asset that has to reach the page as text: the frame picture and the
+/// two fonts are small enough to inline once per load, and a `https://pokem.onl` page
+/// cannot read a file of ours any other way.
+fn data_uri(mime: &str, bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    format!("data:{mime};base64,{out}")
+}
+
 /// The scanner radar, injected into the game page rather than opened as a second
 /// window. A floating window cannot go frameless on a Wayland session (CEF asks the
 /// compositor for a system title bar), and it would also lose focus to the game. A
@@ -6092,6 +6119,23 @@ wrap_load_handler! {
             // sets the screen-size scale every piece is drawn at, and puts the menu's shelf headings in.
             let hud_layout = CefString::from(HUD_LAYOUT_JS);
             frame.execute_java_script(Some(&hud_layout), Some(&script_url), 0);
+            // The Pokédex skin goes in after everything else: its sheet first (the frame and the
+            // two fonts inlined as data URIs), then the page that wears it over the game's own
+            // dex window. It reads the game's own story and dex, and never fetches a thing.
+            let dex_css = POKEDEX_CSS
+                .replace("__FRAME__", &data_uri("image/png", POKEDEX_FRAME))
+                .replace("__FONT_SPACE__", &data_uri("font/woff2", POKEDEX_FONT_SPACE))
+                .replace("__FONT_HANKEN__", &data_uri("font/woff2", POKEDEX_FONT_HANKEN));
+            let dex = CefString::from(
+                format!(
+                    "(function(){{var s=document.getElementById('pkdx-css');\
+                     if(!s){{s=document.createElement('style');s.id='pkdx-css';\
+                     document.head.appendChild(s);}}s.textContent={:?};}})();\n{}",
+                    dex_css, POKEDEX_JS
+                )
+                .as_str(),
+            );
+            frame.execute_java_script(Some(&dex), Some(&script_url), 0);
             // `POKEM_DEBUG=1` also turns on the radar's own log, so the trace rows and
             // every change of what is drawn land in the same stream as presence.
             if debug_echo() {
