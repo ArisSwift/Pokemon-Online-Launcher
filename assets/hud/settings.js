@@ -3,9 +3,10 @@
  * Our HUD is the slate skin every rule in hud.css hangs under (html.pmphud), so turning it off is taking
  * that class off: the game's own look comes back untouched. The switch lives in localStorage under pmp.hud.
  *
- * With the HUD on, the game's UI scale is pinned to 100% and its slider is disabled: the skin is drawn for
- * 100% only, and a scale it was not drawn for is broken spacing, not a preference. The value the player had
- * goes to pmp.hud.scale and comes back the moment the HUD is turned off.
+ * The game's UI scale is the player's. It used to be pinned to 100% with its slider disabled while the skin
+ * was on, on the belief that the sheet only holds at that size; that left a player on a large screen with a
+ * small HUD and no way out but turning the skin off. The game zooms the pieces themselves (--ui-k) and the
+ * corner layers take the same zoom, so the setting is left alone now, on and off.
  *
  * Device and Finish are the casing and palette the skin replaces, so they are hidden while the HUD is on
  * and one Work in progress card stands where they were.
@@ -17,13 +18,10 @@
  */
 (function () {
   var HUD_KEY = 'pmp.hud';
-  var SCALE_KEY = 'pmp.hud.scale';
   var on = true;
   try { on = localStorage.getItem(HUD_KEY) !== '0'; } catch (e) { /* storage blocked: this visit only */ }
 
-  function saved(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function keep(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* this visit only */ } }
-  function drop(k) { try { localStorage.removeItem(k); } catch (e) { /* this visit only */ } }
 
   function panel() { return document.getElementById('settings'); }
   function panelBody() {
@@ -35,48 +33,8 @@
     return !!p && !p.hidden;
   }
 
-  function scaleInput() { return document.getElementById('set-uiScale'); }
-
-  function lockScale() {
-    var input = scaleInput();
-    if (!input) return;
-    /* the game stores its own value; only nudge it once, when it is not already 100 */
-    if (Number(input.value) !== 100) {
-      if (saved(SCALE_KEY) === null) keep(SCALE_KEY, String(input.value));
-      input.value = '100';
-      try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* stored elsewhere */ }
-    }
-    if (!input.disabled) input.disabled = true;
-    if (input.getAttribute('aria-disabled') !== 'true') input.setAttribute('aria-disabled', 'true');
-    var row = input.closest('.row');
-    if (!row) return;
-    if (!row.classList.contains('hud-scale-locked')) row.classList.add('hud-scale-locked');
-    var note = row.querySelector('.note');
-    if (note) {
-      if (!note.dataset.hudOrig) note.dataset.hudOrig = note.textContent;
-      var text = 'Locked at 100% while the new HUD is on. The HUD is drawn for 100% only.';
-      if (note.textContent !== text) note.textContent = text;
-    }
-  }
-
-  function unlockScale() {
-    var input = scaleInput();
-    if (!input) return;
-    if (input.disabled) input.disabled = false;
-    if (input.hasAttribute('aria-disabled')) input.removeAttribute('aria-disabled');
-    var row = input.closest('.row');
-    if (row) {
-      if (row.classList.contains('hud-scale-locked')) row.classList.remove('hud-scale-locked');
-      var note = row.querySelector('.note');
-      if (note && note.dataset.hudOrig && note.textContent !== note.dataset.hudOrig) note.textContent = note.dataset.hudOrig;
-    }
-    var back = saved(SCALE_KEY);
-    if (back !== null && Number(input.value) !== Number(back)) {
-      input.value = back;
-      try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* stored elsewhere */ }
-    }
-    drop(SCALE_KEY);
-  }
+  /* The game's UI scale slider is left exactly as the game draws it. Nothing here writes its value or its
+     disabled state: a player who raises it wants a bigger HUD, and the game's own zoom covers the skin. */
 
   /* Device and Finish are hidden while the skin is on, since it draws their casing itself; the card
      stands in their place. With the skin off they are the game's own again, so they come back. */
@@ -102,8 +60,6 @@
     if (root.classList.contains('pmphud') !== on) root.classList.toggle('pmphud', on);
     /* the layout is the skin's too: it gathers the panels and sets the scale, and puts them back when off */
     if (window.__pmpLayout && typeof window.__pmpLayout.set === 'function') window.__pmpLayout.set(on);
-    if (on) lockScale();
-    else unlockScale();
     syncReplaced();
     var sw = document.getElementById('set-hud');
     if (!sw) return;

@@ -4596,9 +4596,3 @@ html.pmphud #settings .hud-wip-tag::before {
   transform: rotate(45deg) !important;
 }
 html.pmphud #settings .hud-wip .note { color: #8b94a8 !important; }
-/* the scale, pinned: still readable, plainly not yours to move */
-html.pmphud #settings .hud-scale-locked input[type='range'] {
-  opacity: 0.4 !important;
-  cursor: not-allowed !important;
-}
-html.pmphud #settings .hud-scale-locked output { color: #8d9bea !important; }
