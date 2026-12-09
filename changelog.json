@@ -1,0 +1,125 @@
+{
+  "0.5.21": [
+    "The launcher now shows what changed, on the splash and in game, so no one has to open the site.",
+    "Right-click the update pill, or press ] in game, to read it."
+  ],
+  "0.5.20": [
+    "Fixed: the launcher's icon came back on Windows."
+  ],
+  "0.5.19": [
+    "Your Pokédex wears the game's own frame, with the game's own sprite in the ring."
+  ],
+  "0.5.18": [
+    "Fixed: species show their names again on older wiki data."
+  ],
+  "0.5.17": [
+    "The launcher's keys no longer fight the game's screenshot key."
+  ],
+  "0.5.14": [
+    "The key chip sits in the ball panel, blue, top left",
+    "The ball comes home to the rail when the skin is off",
+    "The ball panel takes taps and keeps its key",
+    "The item shelf finds its seat once the world has settled",
+    "The strip and the chat leave with the game's own cover"
+  ],
+  "0.5.13": [
+    "The HUD steps out with the game's own viewer windows",
+    "The skin's layout and its switch become the app's own",
+    "One slate skin for windows, the menu flap and the Town Map",
+    "The phone's two notifications, legible and colour-keyed",
+    "What is said, and a catch, in the plate",
+    "The phone's call card and message bar, and the HUD under speech",
+    "Keep every order key inside the ball panel",
+    "The ball panel hugs the ball until the orders show",
+    "Let the quest log grow for its note",
+    "Keep the trainer plate's face under the edge-pt badge"
+  ],
+  "0.5.12": [
+    "The party rings keep their colour instead of the game's in-ball fade",
+    "The top strip wears the flat plate",
+    "The opponent card stays away until the game gives it a foe",
+    "The place sign starts fully off the top",
+    "The place sign, the target card and the corner fade with the scene",
+    "The corner wears the bag, the wide map and the log under it",
+    "The skills tab's border lets the world through too",
+    "The deck keeps its solid face, only the border is see-through",
+    "The deck sits flush in the bottom right corner, the edge strip goes",
+    "The ball and the order keys share a panel in the bottom middle",
+    "The party stats card on the left, sliding sideways",
+    "The hotbar settles in over the plate",
+    "The ball mark stands beside the level",
+    "Wear the trainer-card look on the game HUD",
+    "A pricing card for the stall, F7"
+  ],
+  "0.5.11": [
+    "The wiki ball on every filled PC slot",
+    "The dial shows every special spawn in the region"
+  ],
+  "0.5.4": [
+    "The Windows update no longer needs the old folder deleted by hand"
+  ],
+  "0.5.3": [
+    "The dial keeps tracking after a route change"
+  ],
+  "0.5.2": [
+    "The Windows update replaces the folder once the program is gone"
+  ],
+  "0.5.1": [
+    "The dial stops booping on its own",
+    "The nearby ground is only read for the copies that may"
+  ],
+  "0.5.0": [
+    "The spawn odds widen to fit the ground you are on",
+    "The dial reads the odds of the one you listen to",
+    "Spawn odds beside each pick, and hollow rings for known spots"
+  ],
+  "0.4.0": [
+    "The species list is a grid, and the window has a dark mode",
+    "The dial remembers the coin you listen to",
+    "A tapped coin is the one the dial listens to",
+    "The dial starts tracking at once and ticks by distance",
+    "The dial rings the first time, and louder",
+    "The scanner dial rings a note per slot"
+  ],
+  "0.3.5": [
+    "The dial's sweep rides the compositor instead of redrawing itself",
+    "The launcher stops asking once it knows the answer",
+    "The first slot wears yellow instead of gold",
+    "Each slot can wear its own colour on the dial",
+    "A group on the dial keeps its true spot and shows a count",
+    "A group on the dial no longer hides behind one dot"
+  ],
+  "0.3.4": [
+    "A friend's scanner picks from every Pokemon"
+  ],
+  "0.3.3": [
+    "A radar that points at the Pokemon you are hunting",
+    "Only a stall's Pokemon lots get the wiki ball",
+    "The wiki ball reaches a stall's counter, and leaves the party bar"
+  ],
+  "0.3.2": [
+    "The Pokédex page gets the wiki ball, met species only",
+    "A Poké Ball on a portrait opens that species in the wiki",
+    "F1 opens the map's own wiki page"
+  ],
+  "0.3.1": [
+    "The Windows release opens one window, not two",
+    "The Windows build carries CEF's manifest"
+  ],
+  "0.3.0": [
+    "Wiki window, End to mute, and an update that lands in place",
+    "The reconnecting dots are PokeSolid too",
+    "The offline page is Aris's reconnecting page"
+  ],
+  "0.2.0": [
+    "The pill is Aris's pill, legible on a flat red",
+    "The pill names the new version, and reads as glass",
+    "The update pill lives on the splash, under the wordmark",
+    "F1 asks the wiki for the map, not the building on it",
+    "The wiki key knows where you are, and a newer build says so",
+    "F1 opens the wiki in the player's browser",
+    "Find the archives instead of assuming the layout"
+  ],
+  "0.1.0": [],
+  "_about": "What a player would want to know. A version with no lines is left out of the window."
+}

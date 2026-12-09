@@ -65,6 +65,11 @@ const RELEASE_API: &str =
     "https://api.github.com/repos/ArisSwift/Pokemon-Online-Launcher/releases/latest";
 const RELEASE_PAGE: &str =
     "https://github.com/ArisSwift/Pokemon-Online-Launcher/releases/latest";
+/// The changelog itself. It is in the repository rather than in the build, because a copy
+/// can only be told what changed in a build it does not have yet by reading it from
+/// somewhere outside itself.
+const CHANGELOG_RAW: &str =
+    "https://raw.githubusercontent.com/ArisSwift/Pokemon-Online-Launcher/main/changelog.json";
 /// Five minutes, so a release is noticed while the game is still open instead of next
 /// time it starts. That is twelve calls an hour for a copy, and a check that is refused
 /// stays quiet and lets the next one catch up, so a busy address only ever gets a notice
@@ -242,6 +247,18 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             paint_update();
+        }
+    }
+}
+
+// The changelog comes down on a worker, and a page can only be handed a script from the
+// UI thread, so the words wait for that thread before they go anywhere.
+wrap_task! {
+    struct PushNews {}
+
+    impl Task {
+        fn execute(&self) {
+            push_news();
         }
     }
 }
@@ -3158,6 +3175,9 @@ fn check_update_once(cache: &str) {
     if let Ok(mut slot) = UPDATE_READY.lock() {
         *slot = Some(latest.clone());
     }
+    // This release's own words only exist now that it is out, so they are read again
+    // before the notice goes up.
+    pull_changelog_now();
     let mut task = ShowUpdateNotice::new(latest);
     post_task(ThreadId::UI, Some(&mut task));
 }
@@ -3169,6 +3189,149 @@ fn splash_notice_js(version: &str) -> String {
         "window.__pokemShowPill && window.__pokemShowPill(\"{}\", \"{}\")",
         safe_version(version),
         RELEASE_PAGE
+    )
+}
+
+/// The changelog as the repository last said it. Read once at start, and again when a
+/// release is noticed, so the copy that is about to update also has that copy's words.
+static CHANGELOG_TEXT: Mutex<Option<String>> = Mutex::new(None);
+
+fn pull_changelog_now() {
+    // A local file stands in for the network, so the card can be looked at without
+    // spending data or pushing a release first.
+    let text = match std::env::var_os("POKEM_CHANGELOG_FILE") {
+        Some(path) => std::fs::read_to_string(path).ok(),
+        None => update::fetch_text(CHANGELOG_RAW),
+    };
+    let Some(text) = text else { return };
+    if !text.trim_start().starts_with('{') {
+        return;
+    }
+    if let Ok(mut held) = CHANGELOG_TEXT.lock() {
+        *held = Some(text);
+    }
+}
+
+/// Hand the page that is up whatever it is owed. The splash only gets the card when a pill
+/// is under it, because a changelog with no update above it has nothing to explain.
+fn push_news() {
+    let Some(browser) = BROWSER.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    let Some(frame) = browser.main_frame() else { return };
+    let url = CefString::from(&frame.url()).to_string();
+    let top = UPDATE_READY.lock().ok().and_then(|held| held.clone());
+    let script = if is_splash_url(&url) {
+        let Some(top) = top.as_deref() else { return };
+        match splash_news_js(Some(top)) {
+            Some(script) => script,
+            None => return,
+        }
+    } else if is_game_url(&url) {
+        game_news_js(top.as_deref())
+    } else {
+        return;
+    };
+    let script = CefString::from(script.as_str());
+    let source = CefString::from(url.as_str());
+    frame.execute_java_script(Some(&script), Some(&source), 0);
+}
+
+fn pull_changelog() {
+    std::thread::spawn(|| {
+        pull_changelog_now();
+        // The splash can be up before the file arrives, and with a cached answer the pill
+        // is already under it. So the words are pushed once they land rather than only
+        // when the page first builds itself.
+        let mut task = PushNews::new();
+        post_task(ThreadId::UI, Some(&mut task));
+    });
+}
+
+/// The versions a copy is owed, newest first. `owed` decides whether the version this copy
+/// is already running counts: on the splash it does not, because those words describe the
+/// build in hand, but in the game it does, so a trainer who has just updated can still read
+/// what they got. `top` is the newest build that actually exists, and nothing past it is
+/// ever shown, so a copy that just caught up has nothing new and says so.
+fn changelog_entries(top: Option<&str>, owed: bool) -> Vec<(String, Vec<String>)> {
+    let Some(text) = CHANGELOG_TEXT.lock().ok().and_then(|held| held.clone()) else {
+        return Vec::new();
+    };
+    let running = version_tuple(env!("CARGO_PKG_VERSION"));
+    entries_from(&text, running, top, owed)
+}
+
+/// The window itself, split out so it can be held to account without a network fetch:
+/// everything after the running build up to and including the newest one that exists.
+fn entries_from(
+    text: &str,
+    running: Option<(u32, u32, u32)>,
+    top: Option<&str>,
+    owed: bool,
+) -> Vec<(String, Vec<String>)> {
+    let Ok(book) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    let Some(pages) = book.as_object() else {
+        return Vec::new();
+    };
+    let ceiling = top.and_then(version_tuple).or(running);
+    let mut out: Vec<((u32, u32, u32), String, Vec<String>)> = Vec::new();
+    for (key, value) in pages {
+        if key.starts_with('_') {
+            continue;
+        }
+        let Some(version) = version_tuple(key) else { continue };
+        let behind = match running {
+            Some(mine) if owed => version < mine,
+            Some(mine) => version <= mine,
+            None => false,
+        };
+        if behind || ceiling.is_some_and(|top| version > top) {
+            continue;
+        }
+        let Some(list) = value.as_array() else { continue };
+        let lines: Vec<String> = list
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+        if lines.is_empty() {
+            continue;
+        }
+        out.push((version, key.clone(), lines));
+    }
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.into_iter().map(|(_, key, lines)| (key, lines)).collect()
+}
+
+/// The entries as the pages take them: one array, newest first.
+fn changelog_json(top: Option<&str>, owed: bool) -> String {
+    let pages: Vec<serde_json::Value> = changelog_entries(top, owed)
+        .into_iter()
+        .map(|(version, lines)| serde_json::json!({ "v": version, "lines": lines }))
+        .collect();
+    serde_json::Value::Array(pages).to_string()
+}
+
+/// The splash's card, under the pill. Nothing when there is nothing new to say.
+fn splash_news_js(top: Option<&str>) -> Option<String> {
+    if changelog_entries(top, false).is_empty() {
+        return None;
+    }
+    Some(format!(
+        "window.__pokemNews && window.__pokemNews({})",
+        changelog_json(top, false)
+    ))
+}
+
+/// The game's own sheet. It is told the same list, once when the page loads and again
+/// whenever the pill comes up, so `]` has something to open either way.
+fn game_news_js(top: Option<&str>) -> String {
+    format!(
+        "window.__pokemLog && window.__pokemLog({})",
+        changelog_json(top, true)
     )
 }
 
@@ -3207,10 +3370,17 @@ fn apply_update_notice(version: &str) {
         let script = CefString::from(splash_notice_js(&version).as_str());
         let source = CefString::from(url.as_str());
         frame.execute_java_script(Some(&script), Some(&source), 0);
+        if let Some(news) = splash_news_js(Some(&version)) {
+            let script = CefString::from(news.as_str());
+            frame.execute_java_script(Some(&script), Some(&source), 0);
+        }
     } else if is_game_url(&url) {
         // The game keeps its own design; the pill is ours and sits at the bottom of it.
         let state = update_state_json(&version);
         ensure_update_pill(&mut frame, &state);
+        let log = CefString::from(game_news_js(Some(&version)).as_str());
+        let source = CefString::from(url.as_str());
+        frame.execute_java_script(Some(&log), Some(&source), 0);
     }
 }
 
@@ -3335,6 +3505,114 @@ const UPDATE_PILL_JS: &str = r##"
       pill.click();
     }
   });
+})();
+"##;
+
+/// The changelog in the game itself. It is its own layer rather than part of the pill,
+/// because the pill only exists while an update is waiting and this has to answer `]`
+/// long after that. Frosted glass in the pill's material, hung under the pill's place at
+/// the top of the screen, and closed again by `]`, Esc or a click outside it.
+const CHANGELOG_JS: &str = r##"
+(function () {
+  if (window.__pokemLog) return;
+  var host = document.createElement("div");
+  host.id = "pokem-changelog";
+  host.style.cssText = "position:fixed;left:50%;top:calc(18px + clamp(40px,4.4vmin,56px));transform:translateX(-50%);z-index:2147483646;pointer-events:none;display:none;max-width:calc(100vw - 24px);";
+  var root = host.attachShadow({ mode: "open" });
+  root.innerHTML = [
+    "<style>",
+    ":host{all:initial}",
+    ".stem{width:1px;height:14px;margin:0 auto;background:rgba(255,255,255,.34)}",
+    ".stem.gone{display:none}",
+    ".card{width:min(380px,calc(100vw - 24px));border:1px solid rgba(255,255,255,.82);border-radius:16px;background:linear-gradient(135deg,rgba(255,255,255,.24),rgba(255,255,255,.08));-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%);box-shadow:0 10px 28px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.5),inset 0 -1px 0 rgba(255,255,255,.08);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.55),0 0 8px rgba(0,0,0,.22);overflow:hidden;pointer-events:auto;font-family:system-ui,'Segoe UI',sans-serif}",
+    ".head{display:flex;align-items:center;gap:7px;padding:8px 13px 7px;border-bottom:1px solid rgba(255,255,255,.30);font:700 9px/1 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.88)}",
+    ".head i{width:6px;height:6px;border-radius:50%;background:#ffd60a;box-shadow:0 0 0 2px rgba(255,255,255,.4)}",
+    ".head b{color:#fff;font-weight:700}",
+    ".body{display:grid;gap:8px;max-height:min(46vh,340px);padding:9px 13px 11px;overflow-y:auto}",
+    "ul{margin:0;padding:0;list-style:none;display:grid;gap:5px}",
+    "li{position:relative;padding-left:14px;font:400 13px/1.4 system-ui,'Segoe UI',sans-serif}",
+    "li::before{content:'';position:absolute;left:1px;top:.55em;width:4px;height:4px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 1px 1px rgba(0,0,0,.4)}",
+    ".v{font:700 9px/1 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.12em;color:rgba(255,255,255,.8)}",
+    ".foot{display:flex;align-items:center;gap:6px;padding:8px 13px 9px;border-top:1px solid rgba(255,255,255,.28);font:400 11px/1 system-ui,'Segoe UI',sans-serif;color:rgba(255,255,255,.86)}",
+    "kbd{font:700 9px/1 ui-monospace,'DejaVu Sans Mono',monospace;padding:3px 5px;border-radius:4px;background:rgba(255,255,255,.20);border:1px solid rgba(255,255,255,.55);text-shadow:none}",
+    "</style>",
+    '<div class="stem"></div>',
+    '<div class="card"><div class="head"><i></i><b>Changelog</b></div><div class="body"></div>',
+    '<div class="foot"><kbd>]</kbd> opens this any time</div></div>'
+  ].join("");
+  document.documentElement.appendChild(host);
+  var body = root.querySelector(".body");
+  var stem = root.querySelector(".stem");
+  var pages = [];
+  var esc = function (s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  };
+  function paint() {
+    var many = pages.length > 1;
+    var html = "";
+    for (var i = 0; i < pages.length; i++) {
+      var page = pages[i];
+      if (!page || !page.lines || !page.lines.length) continue;
+      if (many) html += '<div class="v">' + esc(page.v) + "</div>";
+      html += "<ul>";
+      for (var j = 0; j < page.lines.length; j++) html += "<li>" + esc(page.lines[j]) + "</li>";
+      html += "</ul>";
+    }
+    body.innerHTML = html;
+  }
+  function shown() { return host.style.display !== "none"; }
+  function setShown(on) {
+    if (on && !pages.length) return;
+    host.style.display = on ? "block" : "none";
+    if (!on) return;
+    // The stem is the link from the pill down to the card. With no pill there is nothing
+    // above to hang from, so the card simply sits under the top edge on its own.
+    stem.classList.toggle("gone", !document.getElementById("pokem-update"));
+    paint();
+  }
+  window.__pokemLog = function (data) {
+    pages = Array.isArray(data) ? data : [];
+    if (!pages.length) setShown(false);
+    else if (shown()) paint();
+  };
+  window.__pokemLogToggle = function () { setShown(!shown()); };
+  // Only outside a field: a trainer typing a name is not asking for this. The listener
+  // sits on the window in the capture phase, because the game's own handlers are on the
+  // document and a key that reaches them would already have been swallowed.
+  function inField(el) {
+    return el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+  }
+  window.addEventListener("keydown", function (e) {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+    if ((e.key === "]" || e.code === "BracketRight") && !inField(e.target)) {
+      e.preventDefault();
+      e.stopPropagation();
+      setShown(!shown());
+    } else if (e.key === "Escape" && shown()) {
+      setShown(false);
+    }
+  }, true);
+  // A click anywhere else puts it away, including on the game's own buttons.
+  document.addEventListener("mousedown", function (e) {
+    if (!shown()) return;
+    var path = e.composedPath ? e.composedPath() : [];
+    if (path.indexOf(host) === -1) setShown(false);
+  }, true);
+  // The pill is ours too, and it is the one thing on screen that talks about updates, so
+  // its other button asks for these.
+  document.addEventListener("contextmenu", function (e) {
+    var path = e.composedPath ? e.composedPath() : [];
+    for (var i = 0; i < path.length; i++) {
+      var el = path[i];
+      if (el && el.id === "pokem-update") {
+        e.preventDefault();
+        setShown(!shown());
+        return;
+      }
+    }
+  }, true);
 })();
 "##;
 
@@ -3733,6 +4011,9 @@ fn run_main(main_args: &MainArgs, cmd_line: &CommandLine) {
     load_watched();
     load_pass();
     load_opts();
+    // The changelog is small and it is read on the splash, so it is asked for straight
+    // away instead of waiting on a release to appear.
+    pull_changelog();
     if WIKI_NAMES.lock().map(|held| held.is_none()).unwrap_or(false) {
         pull_wiki();
     }
@@ -5134,6 +5415,7 @@ fn unlock_pass(code: &str) -> bool {
         let _ = std::fs::write(pass_file(), T9P);
         send_pass();
     }
+    send_unlocked();
     // The window may be open right now, and the whole list is what the pass just bought.
     send_dex();
     ask_reach();
@@ -5150,6 +5432,40 @@ fn send_pass() {
     };
     let Some(frame) = browser.main_frame() else { return };
     let script = CefString::from("window.__pkrPass && window.__pkrPass(1)");
+    frame.execute_java_script(Some(&script), None, 0);
+}
+
+/// Tell the window whether this copy is open, so its header chip is only worn by a copy
+/// that may reach everything. It is the same word the eye and the reach go by.
+fn send_unlocked() {
+    let Some(browser) = TRACKER_BROWSER.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    let Some(frame) = browser.main_frame() else { return };
+    let script = CefString::from(
+        format!(
+            "window.__pkrUnlocked && window.__pkrUnlocked({})",
+            if eye_ok() { 1 } else { 0 }
+        )
+        .as_str(),
+    );
+    frame.execute_java_script(Some(&script), None, 0);
+}
+
+/// Answer the window's card on the six digits: it closes on a hit and says so on a miss.
+/// A code typed anywhere else leaves no card open, and the page ignores this.
+fn send_pin(ok: bool) {
+    let Some(browser) = TRACKER_BROWSER.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    let Some(frame) = browser.main_frame() else { return };
+    let script = CefString::from(
+        format!(
+            "window.__pkrPin && window.__pkrPin({})",
+            if ok { 1 } else { 0 }
+        )
+        .as_str(),
+    );
     frame.execute_java_script(Some(&script), None, 0);
 }
 
@@ -5835,6 +6151,7 @@ fn page_message(text: &str) {
                 send_opts();
                 send_spots();
                 send_news();
+                send_unlocked();
                 if let Some(frame) = TRACKER_BROWSER
                     .lock()
                     .ok()
@@ -5861,7 +6178,8 @@ fn page_message(text: &str) {
                             .collect()
                     })
                     .unwrap_or_default();
-                unlock_pass(&code);
+                let took = unlock_pass(&code);
+                send_pin(took);
             }
             "tracker-shiny" => {
                 let on = value.get("on").and_then(serde_json::Value::as_bool).unwrap_or(false);
@@ -6000,6 +6318,7 @@ fn page_message(text: &str) {
             send_dex();
             ask_reach();
             send_eye();
+            send_unlocked();
         }
     }
     let snapshot = Snapshot {
@@ -6096,6 +6415,14 @@ wrap_load_handler! {
             }
             let radar = CefString::from(TRACKER_OVERLAY_JS);
             frame.execute_java_script(Some(&radar), Some(&script_url), 0);
+            // The changelog's layer goes in with the rest of ours, and is then told about
+            // anything newer than this copy straight away: `]` has to work whether or not
+            // an update is waiting.
+            let log = CefString::from(CHANGELOG_JS);
+            frame.execute_java_script(Some(&log), Some(&script_url), 0);
+            let top = UPDATE_READY.lock().ok().and_then(|held| held.clone());
+            let news = CefString::from(game_news_js(top.as_deref()).as_str());
+            frame.execute_java_script(Some(&news), Some(&script_url), 0);
             // The strip goes in last: it only dresses what is already on the page, so it gains
             // nothing from being first, and being later means it still wins against their sheet
             // if that one arrives after this. `{:?}` hands the stylesheet over as one JS string,
@@ -6399,6 +6726,56 @@ mod tests {
         assert!(!v3q(""));
         assert!(!v3q("someone else"));
         assert!(!v3q("ariss"));
+    }
+
+    #[test]
+    fn the_window_starts_after_the_running_build() {
+        let book = r#"{
+            "0.5.20": ["old"],
+            "0.5.21": ["mine"],
+            "0.5.22": ["newest"],
+            "_about": "not a version"
+        }"#;
+        let mine = Some((0, 5, 21));
+        // The splash is owed what it does not have: the build in hand is not new to it.
+        let owed: Vec<String> = entries_from(book, mine, Some("0.5.22"), false)
+            .into_iter()
+            .map(|(v, _)| v)
+            .collect();
+        assert_eq!(owed, ["0.5.22"]);
+        // The game keeps the running build's own words, so `]` still reads after updating.
+        let kept: Vec<String> = entries_from(book, mine, Some("0.5.22"), true)
+            .into_iter()
+            .map(|(v, _)| v)
+            .collect();
+        assert_eq!(kept, ["0.5.22", "0.5.21"]);
+    }
+
+    #[test]
+    fn a_copy_that_caught_up_has_nothing_to_read() {
+        // Running the newest build, so nothing is past it and the splash card stays away.
+        let book = r#"{"0.5.21": ["mine"]}"#;
+        let mine = Some((0, 5, 21));
+        assert!(entries_from(book, mine, Some("0.5.21"), false).is_empty());
+        // The game still has the one entry for the build that was just installed.
+        assert_eq!(entries_from(book, mine, Some("0.5.21"), true).len(), 1);
+    }
+
+    #[test]
+    fn a_copy_several_releases_behind_gets_every_one_of_them() {
+        let book = r#"{"0.5.18": ["a"], "0.5.19": ["b"], "0.5.20": ["c"], "0.5.21": ["d"]}"#;
+        let list = entries_from(book, Some((0, 5, 18)), Some("0.5.21"), false);
+        let order: Vec<&str> = list.iter().map(|(v, _)| v.as_str()).collect();
+        assert_eq!(order, ["0.5.21", "0.5.20", "0.5.19"]);
+    }
+
+    #[test]
+    fn nothing_past_the_newest_release_is_shown() {
+        // A tag the repository has but no release for yet must not reach a player.
+        let book = r#"{"0.5.21": ["mine"], "0.5.22": ["out"], "0.5.23": ["unreleased"]}"#;
+        let list = entries_from(book, Some((0, 5, 21)), Some("0.5.22"), true);
+        let order: Vec<&str> = list.iter().map(|(v, _)| v.as_str()).collect();
+        assert_eq!(order, ["0.5.22", "0.5.21"]);
     }
 
     #[test]

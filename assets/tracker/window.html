@@ -109,10 +109,15 @@
     user-select: none;
   }
   .word {
+    padding: 0;
+    border: 0;
+    background: none;
     font: 700 18px/1 system-ui, 'Segoe UI', sans-serif;
     letter-spacing: -.02em;
     color: var(--ink-strong);
+    cursor: default;
   }
+  .word:focus-visible { outline: 2px solid var(--peri); outline-offset: 3px; border-radius: 4px; }
   .word em { font-style: normal; color: var(--amber); }
   .ver {
     padding: 3px 7px;
@@ -138,6 +143,8 @@
     letter-spacing: .08em;
     text-transform: uppercase;
   }
+  .live[hidden] { display: none; }
+  .live[hidden] + .count { margin-left: auto; }
   .live i {
     width: 6px; height: 6px;
     border-radius: 50%;
@@ -740,6 +747,51 @@
     padding: 8px;
     overflow-y: auto;
   }
+
+  /* The six digits, typed by hand: a small card over the window. The same digits typed
+     anywhere still work, so this is only a place to put them. */
+  .pin-card { width: min(292px, 100%); }
+  .pin-body {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 14px;
+  }
+  .pin-body label {
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .pin-input {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--search-bg);
+    color: var(--ink-strong);
+    font: 700 18px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .42em;
+    text-align: center;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .pin-input:focus {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, .16);
+  }
+  .pin-input.bad {
+    border-color: var(--red);
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, .14);
+  }
+  .pin-note {
+    margin: 0;
+    font: 600 9px/1.45 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .04em;
+    color: var(--muted);
+  }
+  .pin-note.bad { color: var(--red); }
+
   .mrow {
     display: grid;
     grid-template-columns: 3px 1fr auto auto;
@@ -823,9 +875,9 @@
 <div class="win">
 
   <div class="top">
-    <div class="word">Poke<em>Scanner</em></div>
+    <button class="word" id="word" type="button" title="Unlock">Poke<em>Scanner</em></button>
     <div class="ver" id="ver">v0.3.5</div>
-    <div class="live"><i></i>Radar live</div>
+    <div class="live" id="unlock" hidden title="Every species is open to this copy"><i></i>Unlocked</div>
     <div class="count" id="count">0 watching</div>
     <button class="theme" id="theme" type="button" title="Dark mode" aria-label="Dark mode">
       <svg class="ic-moon" width="15" height="15" viewBox="0 0 24 24" fill="none">
@@ -897,6 +949,21 @@
         <button class="modal-x" id="news-modal-x" aria-label="Close">✕</button>
       </div>
       <div class="modal-list" id="news-modal-list"></div>
+    </div>
+  </div>
+
+  <div class="modal" id="pin-modal" hidden>
+    <div class="modal-card pin-card">
+      <div class="modal-head">
+        <b>Unlock</b>
+        <button class="modal-x" id="pin-x" aria-label="Close">✕</button>
+      </div>
+      <form class="pin-body" id="pin-form" autocomplete="off">
+        <label for="pin">Six digits</label>
+        <input class="pin-input" id="pin" type="text" inputmode="numeric" maxlength="6"
+               autocomplete="off" spellcheck="false" placeholder="••••••">
+        <p class="pin-note" id="pin-note">Or just type them anywhere in this window.</p>
+      </form>
     </div>
   </div>
 
@@ -1273,6 +1340,8 @@
   // they are. The launcher answers when it takes them.
   var typed = '';
   document.addEventListener('keydown', function (e) {
+    // The card's own field takes what is typed in it, so it is not counted twice.
+    if (e.target && e.target.id === 'pin') return;
     if (!/^[0-9]$/.test(e.key)) return;
     typed = (typed + e.key).slice(-6);
     if (typed.length < 6) return;
@@ -1285,6 +1354,77 @@
     }
     send({ cmd: 'tracker-pass', k: code });
   });
+
+  // The wordmark opens the same thing by hand for anyone who would rather be told
+  // where the six digits go. It looks and points like plain text: a secret door.
+  var PIN_HINT = 'Or just type them anywhere in this window.';
+  function closePin() {
+    document.getElementById('pin-modal').hidden = true;
+    var field = document.getElementById('pin');
+    var note = document.getElementById('pin-note');
+    field.value = '';
+    field.classList.remove('bad');
+    note.classList.remove('bad');
+    note.textContent = PIN_HINT;
+    typed = '';
+  }
+  function openPin() {
+    var modal = document.getElementById('pin-modal');
+    modal.hidden = false;
+    var field = document.getElementById('pin');
+    field.value = '';
+    field.classList.remove('bad');
+    field.focus();
+  }
+  function sendPin(value) {
+    var digits = String(value).replace(/\D/g, '').slice(0, 6);
+    var field = document.getElementById('pin');
+    field.value = digits;
+    field.classList.remove('bad');
+    document.getElementById('pin-note').classList.remove('bad');
+    document.getElementById('pin-note').textContent = PIN_HINT;
+    if (digits.length < 6) return;
+    send({ cmd: 'tracker-pass', k: digits.split('').map(Number) });
+  }
+  document.getElementById('word').addEventListener('click', openPin);
+  document.getElementById('pin-x').addEventListener('click', closePin);
+  document.getElementById('pin-modal').addEventListener('click', function (e) {
+    if (e.target === e.currentTarget) closePin();
+  });
+  document.getElementById('pin-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    sendPin(document.getElementById('pin').value);
+  });
+  document.getElementById('pin').addEventListener('input', function (e) {
+    sendPin(e.target.value);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!document.getElementById('pin-modal').hidden) closePin();
+  });
+
+  // The launcher's word on the six digits, so the card can close on a hit and say so
+  // on a miss. Typed anywhere else, no card is open and this has nothing to do.
+  window.__pkrPin = function (ok) {
+    var modal = document.getElementById('pin-modal');
+    if (!modal || modal.hidden) return;
+    if (ok) { closePin(); return; }
+    var field = document.getElementById('pin');
+    var note = document.getElementById('pin-note');
+    field.value = '';
+    field.classList.add('bad');
+    note.classList.add('bad');
+    note.textContent = 'Those digits did not take.';
+    field.focus();
+  };
+
+  // The chip in the header. It has no locked face: until the copy is open it is simply
+  // not there, so a locked window looks exactly as it did before. The launcher says
+  // which on load, and again the moment the six digits are taken.
+  window.__pkrUnlocked = function (on) {
+    var chip = document.getElementById('unlock');
+    if (chip) chip.hidden = !on;
+  };
 
   window.__pkrPass = function (on) {
     if (!on) return;

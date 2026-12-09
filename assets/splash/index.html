@@ -86,6 +86,85 @@
   .slot { margin-top: 4.2vmin; }
   .slot[hidden] { display: none; }
 
+  /* The changelog, under the pill. It is the pill's own glass opened out: the same
+     translucent fill, the same bright rim, white words with the shadow that makes them
+     read over flat red. One shape, so the two look like the same object. */
+  .news {
+    width: min(420px, 74vmin);
+    margin-top: 2.2vmin;
+    border: 1px solid rgba(255,255,255,.82);
+    border-radius: 16px;
+    background: linear-gradient(135deg, rgba(255,255,255,.24), rgba(255,255,255,.08));
+    -webkit-backdrop-filter: blur(16px) saturate(170%);
+    backdrop-filter: blur(16px) saturate(170%);
+    box-shadow: 0 10px 28px rgba(0,0,0,.30), inset 0 1px 0 rgba(255,255,255,.5),
+                inset 0 -1px 0 rgba(255,255,255,.08);
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0,0,0,.55), 0 0 8px rgba(0,0,0,.22);
+    overflow: hidden;
+    animation: newsin 360ms ease-out both;
+  }
+  .news[hidden] { display: none; }
+  .news .nhead {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 13px 7px;
+    border-bottom: 1px solid rgba(255,255,255,.30);
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,.88);
+  }
+  .news .nhead i {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: #ffd60a;
+    box-shadow: 0 0 0 2px rgba(255,255,255,.4);
+  }
+  .news .nhead b { color: #fff; }
+  .news .nbody {
+    display: grid;
+    gap: 8px;
+    max-height: 30vmin;
+    padding: 9px 13px 11px;
+    overflow-y: auto;
+  }
+  .news ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 5px;
+  }
+  .news li {
+    position: relative;
+    padding-left: 14px;
+    font: 400 13px/1.4 system-ui, 'Segoe UI', sans-serif;
+  }
+  .news li::before {
+    content: '';
+    position: absolute;
+    left: 1px;
+    top: .55em;
+    width: 4px; height: 4px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.92);
+    box-shadow: 0 1px 1px rgba(0,0,0,.4);
+  }
+  .news .nver {
+    font: 700 9px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .12em;
+    color: rgba(255,255,255,.8);
+  }
+  @keyframes newsin {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .news { animation: none; }
+  }
+
   /* Aris's pill, kept as designed. On this screen the fill has nothing behind it but flat
      red, so the three things that change are the ones flat red breaks: a text shadow deep
      enough to read, a rim at .38 rather than .28, and the dot in the wordmark's yellow,
@@ -270,6 +349,7 @@
       </span>
     </a>
   </div>
+  <div class="news" id="news" hidden></div>
 </div>
 <div class="scrim"></div>
 <audio id="snd" src="splash.mp3" preload="auto"></audio>
@@ -335,6 +415,27 @@
     pillDone = performance.now() + (reduce ? 900 : 2050 + 1200);
   };
 
+  // The changelog under the pill: the versions this copy is owed, newest first, as
+  // [{v, lines}]. It is the launcher's text, so it is escaped here rather than trusted.
+  const news = document.getElementById("news");
+  window.__pokemNews = function (pages) {
+    if (leaving || !Array.isArray(pages)) return;
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const groups = pages.filter((p) => p && Array.isArray(p.lines) && p.lines.length);
+    if (!groups.length) return;
+    const many = groups.length > 1;
+    const body = groups
+      .map((p) => (many ? '<div class="nver">' + esc(p.v) + "</div>" : "") +
+        "<ul>" + p.lines.map((l) => "<li>" + esc(l) + "</li>").join("") + "</ul>")
+      .join("");
+    news.innerHTML = '<div class="nhead"><i></i><b>New in ' + esc(groups[0].v) + "</b></div>" +
+      '<div class="nbody">' + body + '</div>';
+    news.hidden = false;
+    // Reading takes longer than watching: the screen waits for the card while it is up,
+    // and still never past its own ceiling.
+    pillDone = Math.max(pillDone, performance.now() + 2600);
+  };
+
   // The sound decides when the entrance is over, but a blocked or broken file must not
   // keep anyone on this screen.
   function soundDone() {
@@ -361,6 +462,13 @@
     } else {
       await settled(document);
       await wait(150);
+    }
+    // The launcher's check and this screen start together, and the answer can land just
+    // after the intro is over. A short wait for it is what keeps a notice, and the
+    // changelog under it, from being missed on a fast machine.
+    const grace = Math.min(started + 900, ceiling);
+    while (performance.now() < grace && !pillDone) {
+      await wait(50);
     }
     while (performance.now() < pillDone && performance.now() < ceiling) {
       await wait(60);
