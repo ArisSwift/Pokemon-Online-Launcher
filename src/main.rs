@@ -115,6 +115,10 @@ static DEX: Mutex<Option<String>> = Mutex::new(None);
 /// National number to species name, taken from the wiki's data file and cut down to the
 /// map alone. Ten megabytes go in; about seventeen kilobytes stay.
 static WIKI_NAMES: Mutex<Option<String>> = Mutex::new(None);
+/// One ask for that file at a time, and a nudge the window's Reload can use to cut a
+/// wait short instead of being swallowed by a pull that is already running.
+static WIKI_PULLING: AtomicBool = AtomicBool::new(false);
+static WIKI_KICK: AtomicBool = AtomicBool::new(false);
 /// The six species the radar watches, in slot order. A slot is empty when the list is
 /// shorter than six.
 static WATCHED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
@@ -5337,21 +5341,85 @@ fn load_wiki() {
     }
 }
 
-/// Fetch the wiki's data file and keep the trimmed map. It is about ten megabytes, so it
-/// is done on a thread of its own, once, and the trimmed result is what survives.
+/// How long to wait before asking again, in seconds. The first gap is short because a
+/// request that failed at startup is usually a hiccup, and the last ones are far apart so
+/// a machine with no route to the file is not asked forever.
+const WIKI_RETRY_SECS: [u64; 7] = [5, 15, 45, 120, 300, 600, 1800];
+
+/// Fetch the wiki's data file and keep the trimmed map. The file is fourteen megabytes, so
+/// it goes on a thread of its own, and it is asked for again if it does not land: one
+/// failed request used to leave the window with no names for the rest of the run, which
+/// reads as every species being "No. 393".
 fn pull_wiki() {
+    // The startup path and the window's Reload both come here. A second ask while one is
+    // running cuts the wait short instead of stacking another download on top.
+    if WIKI_PULLING.swap(true, Ordering::SeqCst) {
+        WIKI_KICK.store(true, Ordering::SeqCst);
+        return;
+    }
+    send_wiki_state("loading");
     std::thread::spawn(|| {
-        let Some(text) = update::fetch_large(WIKI_DATA) else { return };
-        let Some(compact) = wiki_compact(&text) else { return };
-        let _ = std::fs::write(wiki_file(), &compact);
-        if let Ok(mut held) = WIKI_NAMES.lock() {
-            *held = Some(compact);
+        // The first ask is immediate; the rest are the gaps above.
+        let waits = std::iter::once(0u64).chain(WIKI_RETRY_SECS.iter().copied());
+        for (try_no, wait) in waits.enumerate() {
+            wait_for_wiki(wait);
+            if debug_echo() {
+                eprintln!("wiki: asking for the species file (try {})", try_no + 1);
+            }
+            let Some(text) = update::fetch_large(WIKI_DATA) else { continue };
+            let Some(compact) = wiki_compact(&text) else { continue };
+            let _ = std::fs::write(wiki_file(), &compact);
+            if let Ok(mut held) = WIKI_NAMES.lock() {
+                *held = Some(compact);
+            }
+            WIKI_PULLING.store(false, Ordering::SeqCst);
+            send_wiki();
+            send_wiki_state("ready");
+            send_dex();
+            send_watched();
+            send_lands();
+            return;
         }
-        send_wiki();
-        send_dex();
-        send_watched();
-        send_lands();
+        // Out of tries. The window says so rather than leaving the list as a wall of numbers.
+        WIKI_PULLING.store(false, Ordering::SeqCst);
+        send_wiki_state("failed");
     });
+}
+
+/// Sleep a second at a time, so a press of Reload is felt inside the wait rather than
+/// waiting out a gap that was set before it.
+fn wait_for_wiki(seconds: u64) {
+    for _ in 0..seconds {
+        if WIKI_KICK.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// What the scanner should say about the species file: here, still coming, or given up on.
+fn wiki_state() -> &'static str {
+    let have = WIKI_NAMES.lock().map(|held| held.is_some()).unwrap_or(false);
+    if have {
+        "ready"
+    } else if WIKI_PULLING.load(Ordering::SeqCst) {
+        "loading"
+    } else {
+        "failed"
+    }
+}
+
+/// Tell the scanner which of those three it is. With no file every card would read
+/// "No. 393", so the window explains the gap instead of leaving the player to guess.
+fn send_wiki_state(state: &str) {
+    let Some(browser) = TRACKER_BROWSER.lock().ok().and_then(|held| held.clone()) else {
+        return;
+    };
+    let Some(frame) = browser.main_frame() else { return };
+    let script = CefString::from(
+        format!("window.__pkrWikiState && window.__pkrWikiState(\"{state}\")").as_str(),
+    );
+    frame.execute_java_script(Some(&script), None, 0);
 }
 
 /// Tell the game page where each species lives, and what a rare's tier is worth. The page
@@ -6147,6 +6215,9 @@ fn page_message(text: &str) {
             "tracker-hello" => {
                 send_dex();
                 send_wiki();
+                // With no file the window would fill with "No. 393", so it is told why
+                // the moment it opens as well.
+                send_wiki_state(wiki_state());
                 send_watched();
                 send_opts();
                 send_spots();

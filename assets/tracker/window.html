@@ -282,6 +282,19 @@
   }
   .search input::placeholder { color: var(--soft); }
 
+  /* The species file is late or missing. Without it every card reads "No. 393", so the
+     window says why instead of leaving the player to guess what happened. */
+  .book {
+    margin: -2px 11px 9px;
+    padding: 8px 10px;
+    border: 1px solid var(--warn-line);
+    border-radius: 9px;
+    background: var(--warn-bg);
+    color: var(--warn-ink);
+    font: 600 11px/1.4 system-ui, 'Segoe UI', sans-serif;
+  }
+  .book[hidden] { display: none; }
+
   /* type chips */
   .kinds {
     display: flex;
@@ -912,6 +925,8 @@
         <input id="q" type="text" placeholder="Search a species" autocomplete="off" spellcheck="false">
       </div>
 
+      <p class="book" id="book" hidden></p>
+
       <div class="kinds" id="kinds"></div>
 
       <div class="list" id="list"></div>
@@ -1039,6 +1054,24 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
   }
+
+  // Whether the species file is here, still coming, or given up on; the launcher says
+  // which, and it is the only reason a card would read "No. 393" instead of a name.
+  var bookState = '';
+  function showBook() {
+    var el = document.getElementById('book');
+    if (!el) return;
+    el.textContent = bookState === 'loading'
+      ? 'Species names are still coming. This list fills in by itself when they land.'
+      : bookState === 'failed'
+        ? 'Species names could not be loaded. Reload species asks again.'
+        : '';
+    el.hidden = !bookState;
+  }
+  window.__pkrWikiState = function (state) {
+    bookState = state === 'ready' ? '' : String(state || '');
+    showBook();
+  };
 
   function nameOf(n) {
     return names[n] || ('No. ' + n);
@@ -1485,6 +1518,9 @@
       // An older flat name list, kept usable, just without types.
       names = book;
     }
+    // A real book clears the note; an empty one leaves whatever the launcher last said.
+    if (names && Object.keys(names).length) bookState = '';
+    showBook();
     buildList();
     renderWatch();
   };
