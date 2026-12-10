@@ -61,48 +61,25 @@
     "A pricing card for the stall, F7"
   ],
   "0.5.11": [
-    "The wiki ball on every filled PC slot",
-    "The dial shows every special spawn in the region"
+    "The wiki ball on every filled PC slot"
   ],
   "0.5.4": [
     "The Windows update no longer needs the old folder deleted by hand"
   ],
-  "0.5.3": [
-    "The dial keeps tracking after a route change"
-  ],
+  "0.5.3": [],
   "0.5.2": [
     "The Windows update replaces the folder once the program is gone"
   ],
-  "0.5.1": [
-    "The dial stops booping on its own",
-    "The nearby ground is only read for the copies that may"
-  ],
+  "0.5.1": [],
   "0.5.0": [
-    "The spawn odds widen to fit the ground you are on",
-    "The dial reads the odds of the one you listen to",
-    "Spawn odds beside each pick, and hollow rings for known spots"
+    "The spawn odds widen to fit the ground you are on"
   ],
-  "0.4.0": [
-    "The species list is a grid, and the window has a dark mode",
-    "The dial remembers the coin you listen to",
-    "A tapped coin is the one the dial listens to",
-    "The dial starts tracking at once and ticks by distance",
-    "The dial rings the first time, and louder",
-    "The scanner dial rings a note per slot"
-  ],
+  "0.4.0": [],
   "0.3.5": [
-    "The dial's sweep rides the compositor instead of redrawing itself",
-    "The launcher stops asking once it knows the answer",
-    "The first slot wears yellow instead of gold",
-    "Each slot can wear its own colour on the dial",
-    "A group on the dial keeps its true spot and shows a count",
-    "A group on the dial no longer hides behind one dot"
+    "The launcher stops asking once it knows the answer"
   ],
-  "0.3.4": [
-    "A friend's scanner picks from every Pokemon"
-  ],
+  "0.3.4": [],
   "0.3.3": [
-    "A radar that points at the Pokemon you are hunting",
     "Only a stall's Pokemon lots get the wiki ball",
     "The wiki ball reaches a stall's counter, and leaves the party bar"
   ],
