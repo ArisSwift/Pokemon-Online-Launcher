@@ -312,12 +312,85 @@ struct Snapshot {
     activity: Option<String>,
 }
 
-static PRESENCE_TX: OnceLock<mpsc::Sender<Snapshot>> = OnceLock::new();
+/// The Discord card the game builds for itself, once it finds a launcher bridge. `details`
+/// is "Choosing a trainer" before the world is up, then what the trainer is doing (a Gym
+/// battle, a raid, the Battle Tower) or where they are; `state` is the trainer, their level
+/// and their badges; `image` is the party card once one is uploaded, else the lead's
+/// portrait. The words are the game's own, in the game's language.
+#[derive(Clone, Debug, Default)]
+struct LauncherPresence {
+    details: String,
+    state: String,
+    image: Option<String>,
+    image_text: Option<String>,
+    /// The game page started, in ms since 1970.
+    since: i64,
+}
+
+impl LauncherPresence {
+    fn from_json(value: &serde_json::Value) -> Self {
+        let field = |name: &str| {
+            value
+                .get(name)
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        Self {
+            details: field("details").unwrap_or_default(),
+            state: field("state").unwrap_or_default(),
+            image: field("image"),
+            image_text: field("imageText"),
+            since: value
+                .get("since")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0),
+        }
+    }
+}
+
+/// Two voices for one card: what the page says about itself (the probe), and the status
+/// the game would show in Discord (the bridge, newer and richer).
+enum PresenceMsg {
+    Probe(Snapshot),
+    /// `None`: the player turned the game's Discord status off.
+    Bridge(Option<LauncherPresence>),
+}
+
+static PRESENCE_TX: OnceLock<mpsc::Sender<PresenceMsg>> = OnceLock::new();
 
 fn debug_echo() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("POKEM_DEBUG").is_some())
 }
+
+/// The bridge the game looks for in the desktop launcher (launcher.ts). Given one, it
+/// builds the Discord card itself and hands it over: what the trainer is doing or where,
+/// their name and level, their party as the HUD draws it (uploaded to the game's own
+/// server, so it has a public address), and the invite link. That is more than the HUD
+/// shows, and it is the game's own card rather than our guess at it.
+///
+/// It has to be there before the game's first script runs: the game asks once, as it
+/// starts, whether a launcher is behind it, and never again. So this goes in with the
+/// page's first context (the render process handler) and not with the probe below.
+const BRIDGE_JS: &str = r##"
+(function () {
+  if (window.pmpLauncher) return;
+  window.pmpLauncher = {
+    version: "pokem-online",
+    presence: function (p) {
+      try {
+        console.log("PO " + JSON.stringify({ lp: p === undefined ? null : p }));
+      } catch (_) {}
+    },
+    attention: function () {
+      try {
+        console.log("PO " + JSON.stringify({ lpAttention: 1 }));
+      } catch (_) {}
+    }
+  };
+})();
+"##;
 
 /// Injected into the game page once per load. It logs a single `PO {...}` line every
 /// few seconds; `on_console_message` turns those into presence updates.
@@ -3927,7 +4000,11 @@ fn run_main(main_args: &MainArgs, cmd_line: &CommandLine) {
     let type_switch = CefString::from("type");
     let is_browser_process = cmd_line.has_switch(Some(&type_switch)) != 1;
 
-    let ret = execute_process(Some(main_args), None, std::ptr::null_mut());
+    // The same app goes to every process CEF starts. A helper handed no app has no
+    // render handler, and then nothing can run before a page's first script, which is
+    // where the game looks for its launcher.
+    let mut app = LauncherApp::new();
+    let ret = execute_process(Some(main_args), Some(&mut app), std::ptr::null_mut());
     if !is_browser_process {
         return;
     }
@@ -3998,7 +4075,6 @@ fn run_main(main_args: &MainArgs, cmd_line: &CommandLine) {
         ..Default::default()
     };
 
-    let mut app = LauncherApp::new();
     assert_eq!(
         initialize(Some(main_args), Some(&settings), Some(&mut app), std::ptr::null_mut()),
         1,
@@ -4506,35 +4582,85 @@ fn clip(text: &str) -> String {
     text.chars().take(LIMIT - 1).collect::<String>() + "…"
 }
 
-fn presence_lines(snapshot: &Snapshot) -> (String, String, String) {
+/// The card's second line without the badges: the game writes "ArisXyn · Trainer Lv 20 ·
+/// 13 badges", and the launcher shows the name and the level only.
+fn without_badges(state: &str) -> String {
+    let parts: Vec<&str> = state.split(" · ").collect();
+    if parts.len() >= 3 {
+        parts[..parts.len() - 1].join(" · ")
+    } else {
+        state.to_string()
+    }
+}
+
+/// The game uploads its party card to `api.pokem.onl`, where every one of them answers
+/// with the text "[object Object]" instead of a picture; the same card on the site's own
+/// host is a PNG. Swapping the host is all it takes to show it.
+fn card_address(url: &str) -> String {
+    match url.strip_prefix("https://api.pokem.onl/") {
+        Some(rest) => format!("https://pokem.onl/{rest}"),
+        None => url.to_string(),
+    }
+}
+
+/// The one button on every card: the launcher's own invite, whatever the player's account
+/// is, so someone who arrives from a status credits the launcher that showed it.
+const INVITE_URL: &str = "https://pokem.onl/?ref=ArisXyn";
+/// The small icon beside the picture, the game's own.
+const GAME_ICON: &str = "https://pokem.onl/icon-192.png";
+
+/// The card's words and picture. A `None` state means that line is left off: the title
+/// screen has no trainer to name yet.
+fn card_lines(
+    bridge: Option<&LauncherPresence>,
+    snapshot: &Snapshot,
+    started: i64,
+) -> (String, Option<String>, String, Option<String>, i64) {
     let region = snapshot.region.as_deref().and_then(region_name);
+
+    if let Some(card) = bridge.filter(|card| !card.details.is_empty()) {
+        let state = without_badges(&card.state);
+        let hover = region
+            .map(str::to_owned)
+            .or_else(|| card.image_text.clone())
+            .unwrap_or_else(|| APP_NAME.to_string());
+        return (
+            clip(&card.details),
+            (!state.is_empty()).then(|| clip(&state)),
+            clip(&hover),
+            card.image.as_deref().map(card_address),
+            if card.since > 0 { card.since / 1000 } else { started },
+        );
+    }
+
+    // No bridge yet (an older game, or the world still loading): the HUD is all we have.
     let place = snapshot
         .place
         .clone()
         .or_else(|| snapshot.region.as_deref().and_then(place_from_slug))
         .filter(|p| Some(p.as_str()) != region);
-    // Solo is the default and says nothing; the Battle Tower is worth showing.
-    let doing = snapshot.activity.as_deref().and_then(activity_word);
-
-    let details = snapshot.name.clone().unwrap_or_else(|| APP_NAME.to_string());
-
-    // "Pallet Town · Kanto" reads as where you are; fall back to whichever half exists.
-    let mut state = match (&place, region) {
-        (Some(place), Some(region)) => format!("{place} · {region}"),
-        (Some(place), None) => place.clone(),
-        (None, Some(region)) => region.to_string(),
-        (None, None) => "Starting up".to_string(),
-    };
-    if let Some(doing) = doing {
-        state.push_str(" · ");
-        state.push_str(doing);
-    }
-
-    (clip(&details), clip(&state), region.unwrap_or(APP_NAME).to_string())
+    let details = snapshot
+        .activity
+        .as_deref()
+        .and_then(activity_word)
+        .map(str::to_owned)
+        .or(place)
+        .or_else(|| snapshot.name.clone())
+        .unwrap_or_else(|| APP_NAME.to_string());
+    let hover = region
+        .map(str::to_owned)
+        .unwrap_or_else(|| APP_NAME.to_string());
+    (
+        clip(&details),
+        snapshot.name.clone().map(|name| clip(&name)),
+        hover,
+        None,
+        started,
+    )
 }
 
 fn spawn_presence() {
-    let (tx, rx) = mpsc::channel::<Snapshot>();
+    let (tx, rx) = mpsc::channel::<PresenceMsg>();
     let initial = tx.clone();
     let _ = PRESENCE_TX.set(tx);
 
@@ -4544,23 +4670,39 @@ fn spawn_presence() {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let mut client: Option<DiscordIpcClient> = None;
+        let mut probe = Snapshot::default();
+        let mut bridge: Option<LauncherPresence> = None;
+        let mut bridge_heard = false;
+        let mut muted = false;
+        let mut said = String::new();
 
         // Discord shows the card as soon as it gets an activity, so the first one goes
         // out before the page has reported anything: the splash is already on screen.
-        let _ = initial.send(Snapshot::default());
+        let _ = initial.send(PresenceMsg::Probe(Snapshot::default()));
 
         // A quiet channel just means the page has not reported in a while: wait for the
-        // next snapshot rather than ending the thread, which would kill presence for good.
+        // next message rather than ending the thread, which would kill presence for good.
         loop {
-            let mut snapshot = match rx.recv_timeout(Duration::from_secs(30)) {
-                Ok(snapshot) => snapshot,
+            let mut msg = match rx.recv_timeout(Duration::from_secs(30)) {
+                Ok(msg) => msg,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             };
 
-            // A newer snapshot may already be queued; only the last one matters.
-            while let Ok(newer) = rx.try_recv() {
-                snapshot = newer;
+            // A newer message of either kind may already be queued; only the last of each
+            // matters, and only the card they add up to is worth sending.
+            loop {
+                match msg {
+                    PresenceMsg::Probe(snapshot) => probe = snapshot,
+                    PresenceMsg::Bridge(card) => {
+                        bridge = card;
+                        bridge_heard = true;
+                    }
+                }
+                match rx.try_recv() {
+                    Ok(newer) => msg = newer,
+                    Err(_) => break,
+                }
             }
 
             if client.is_none() {
@@ -4573,26 +4715,84 @@ fn spawn_presence() {
                 continue;
             };
 
-            let (details, state, large_text) = presence_lines(&snapshot);
+            // The game's Discord status is a setting of its own; off, it sends nothing, so
+            // the card goes away rather than freezing on the last thing it said.
+            if bridge_heard && bridge.is_none() {
+                if muted {
+                    continue;
+                }
+                if ipc.clear_activity().is_ok() {
+                    said.clear();
+                    muted = true;
+                } else {
+                    client = None;
+                }
+                continue;
+            }
+            muted = false;
 
-            let activity = activity::Activity::new()
-                .details(details)
-                .state(state)
-                .timestamps(activity::Timestamps::new().start(started))
-                .assets(
-                    activity::Assets::new()
-                        .large_image("logo")
-                        .large_text(large_text),
-                )
-                .buttons(vec![activity::Button::new("Join", RELEASE_PAGE)]);
+            let (details, state, hover, image, since) = card_lines(bridge.as_ref(), &probe, started);
+            let key = format!("{details}\u{1}{state:?}\u{1}{hover}\u{1}{image:?}\u{1}{since}");
+            if key == said {
+                continue;
+            }
+
+            let mut card = activity::Activity::new()
+                .details(&details)
+                .timestamps(activity::Timestamps::new().start(since))
+                .buttons(vec![activity::Button::new("Play pokem.onl", INVITE_URL)]);
+            if let Some(state) = state.as_deref() {
+                card = card.state(state);
+            }
+            card = card.assets(match image.as_deref() {
+                Some(image) => activity::Assets::new()
+                    .large_image(image)
+                    .large_text(&hover)
+                    .small_image(GAME_ICON)
+                    .small_text(APP_NAME),
+                None => activity::Assets::new()
+                    .large_image("logo")
+                    .large_text(&hover),
+            });
 
             // A dropped socket (Discord restarting) shows up here; reconnect on the next
-            // snapshot rather than spinning.
-            if ipc.set_activity(activity).is_err() {
+            // message rather than spinning.
+            if ipc.set_activity(card).is_err() {
                 client = None;
+            } else {
+                if debug_echo() {
+                    let second = state.as_deref().unwrap_or("-");
+                    let picture = image.as_deref().unwrap_or("-");
+                    eprintln!("presence: {details} | {second} | {hover} | {picture}");
+                }
+                said = key;
             }
         }
     });
+}
+
+wrap_render_process_handler! {
+    struct LauncherRenderProcessHandler {}
+
+    impl RenderProcessHandler {
+        /// The game's page, as its first script starts: hand it the launcher bridge
+        /// before it has a chance to decide there is none.
+        fn on_context_created(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _context: Option<&mut V8Context>,
+        ) {
+            let Some(frame) = frame else { return };
+            let url = CefString::from(&frame.url()).to_string();
+            if !url.starts_with("https://pokem.onl") {
+                return;
+            }
+            let bridge = CefString::from(BRIDGE_JS);
+            let source = CefString::from(GAME_URL);
+            frame.execute_java_script(Some(&bridge), Some(&source), 0);
+        }
+    }
 }
 
 wrap_app! {
@@ -4601,6 +4801,10 @@ wrap_app! {
     impl App {
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
             Some(LauncherProcessHandler::new(RefCell::new(None)))
+        }
+
+        fn render_process_handler(&self) -> Option<RenderProcessHandler> {
+            Some(LauncherRenderProcessHandler::new())
         }
     }
 }
@@ -6204,6 +6408,24 @@ fn page_message(text: &str) {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
         return;
     };
+    // The game's own Discord card, through the bridge PROBE_JS installs. `null` is the
+    // player turning the game's Discord status off.
+    if let Some(card) = value.get("lp") {
+        let card = if card.is_null() {
+            None
+        } else {
+            Some(LauncherPresence::from_json(card))
+        };
+        if let Some(tx) = PRESENCE_TX.get() {
+            let _ = tx.send(PresenceMsg::Bridge(card));
+        }
+        return;
+    }
+    // A blink for an invitation or a challenge that landed while the window was behind:
+    // the game's business, and not a state report.
+    if value.get("lpAttention").is_some() {
+        return;
+    }
     // The pill speaks the same `PO` channel as presence: a click is a small command,
     // not a state report.
     if let Some(cmd) = value.get("cmd").and_then(|field| field.as_str()) {
@@ -6403,7 +6625,7 @@ fn page_message(text: &str) {
         *held = field("map");
     }
     if let Some(tx) = PRESENCE_TX.get() {
-        let _ = tx.send(snapshot);
+        let _ = tx.send(PresenceMsg::Probe(snapshot));
     }
 }
 
@@ -7015,5 +7237,86 @@ mod tests {
         ] {
             assert_eq!(slot_pin_at(bad, 2), SLOT_PINS[2], "{bad} falls back");
         }
+    }
+
+    #[test]
+    fn the_card_shows_the_trainer_and_the_level_not_the_badges() {
+        assert_eq!(without_badges("ArisXyn · Trainer Lv 20 · 13 badges"), "ArisXyn · Trainer Lv 20");
+        assert_eq!(
+            without_badges("ArisXyn · Entraîneur Nv 20 · 13 badges"),
+            "ArisXyn · Entraîneur Nv 20",
+            "the words are the game's, the count is not"
+        );
+        assert_eq!(
+            without_badges("Trainer Lv 20 · 13 badges"),
+            "Trainer Lv 20 · 13 badges",
+            "a nameless card keeps what it has rather than losing its level"
+        );
+        assert_eq!(without_badges("ArisXyn"), "ArisXyn");
+    }
+
+    #[test]
+    fn the_party_card_is_read_from_the_host_that_serves_it() {
+        let id = "93e7c57a38b003452438fe776b1f50c9c61a848f462008ddd757e98bd8ff99c3";
+        assert_eq!(
+            card_address(&format!("https://api.pokem.onl/api/party-card/{id}.png")),
+            format!("https://pokem.onl/api/party-card/{id}.png"),
+            "the api host answers this picture with the word [object Object]"
+        );
+        let portrait = "https://cdn.jsdelivr.net/gh/PMDCollab/SpriteCollab@abc/portrait/0807/0000/0001/Normal.png";
+        assert_eq!(card_address(portrait), portrait, "a lead's portrait is already a URL");
+        assert_eq!(card_address("logo"), "logo");
+    }
+
+    #[test]
+    fn the_card_comes_from_the_game_when_it_can_and_the_hud_when_it_cannot() {
+        let snapshot = Snapshot {
+            name: Some("ArisXyn".into()),
+            place: Some("Pallet Town".into()),
+            region: Some("world:kanto".into()),
+            activity: None,
+        };
+        let (details, state, hover, image, since) = card_lines(None, &snapshot, 1700);
+        assert_eq!(details, "Pallet Town");
+        assert_eq!(state.as_deref(), Some("ArisXyn"));
+        assert_eq!(hover, "Kanto", "the hover is the region");
+        assert!(image.is_none());
+        assert_eq!(since, 1700);
+
+        let bridge = LauncherPresence {
+            details: "Climbing the Battle Tower".into(),
+            state: "ArisXyn · Trainer Lv 20 · 13 badges".into(),
+            image: Some("https://api.pokem.onl/api/party-card/abc.png".into()),
+            image_text: Some("Surge, Lv 100".into()),
+            since: 1_700_000,
+        };
+        let (details, state, hover, image, since) =
+            card_lines(Some(&bridge), &snapshot, 1700);
+        assert_eq!(details, "Climbing the Battle Tower", "doing beats where");
+        assert_eq!(state.as_deref(), Some("ArisXyn · Trainer Lv 20"));
+        assert_eq!(hover, "Kanto");
+        assert_eq!(
+            image.as_deref(),
+            Some("https://pokem.onl/api/party-card/abc.png")
+        );
+        assert_eq!(since, 1_700, "the game's own clock, in seconds");
+    }
+
+    #[test]
+    fn the_title_screen_has_no_trainer_line_and_keeps_its_own_words() {
+        let bridge = LauncherPresence {
+            details: "Choosing a trainer".into(),
+            state: String::new(),
+            image: None,
+            image_text: None,
+            since: 42,
+        };
+        let (details, state, hover, image, since) =
+            card_lines(Some(&bridge), &Snapshot::default(), 1700);
+        assert_eq!(details, "Choosing a trainer");
+        assert_eq!(state, None, "no empty second line");
+        assert_eq!(hover, APP_NAME);
+        assert!(image.is_none());
+        assert_eq!(since, 0, "42ms is not a clock; the launcher's own start is");
     }
 }
