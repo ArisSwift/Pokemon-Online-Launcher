@@ -1675,10 +1675,253 @@ const TRACKER_OVERLAY_JS: &str = r##"
     }
   }
 
-  function read(data) {
-    if (typeof data !== "string" || data.charCodeAt(0) !== 123) return;
-    var m;
-    try { m = JSON.parse(data); } catch (e) { return; }
+  // ---- the wire -------------------------------------------------------------------
+  // The channel stopped speaking JSON: every word, both ways, is packed bytes carrying
+  // the same values JSON did (the game's own packages/net/src/wire.ts). A small number
+  // is one byte, a key is one byte of the protocol's table, a position a varint of
+  // hundredths. A keyed record that follows a whole one is sent as its change from the
+  // last under that key, so a reader has to keep what it read, per socket.
+  var WIRE_KEYS = ("t id a m outs fl fx b ts mt v mv nb dz k p q o wd y u add s out cry ko sw l r e x z op n at to ok why national uid level name party box money region base progress pc sc item rev items bag text c potion place flags wild moves by from upload points mon look d i fought f exp kind field error stone user species seed absent on hp mons log char caught stored win state shiny team slot price reason side shades how home egg ms length stage nick ends w size finish title max list ledger lead grades act status round diffs tid research names key friendship seen now min train steps ref give gender data format face care tower tier tag quest poly pcBoxes take nature mode factions cup count badges what teams starts pokeBall best stock start stamps rows reward mart legend left fee example delta coins bank role market hello width types slots mine master league g final daycare style spent site rare gone floor done dex rules purse pcItems own note mission lines diff backstory won until unit stop since rest rareCandy ot of move lo label hi gym gear detail crystal card cap blurb ball who wager step statusT snacks shape savedAt quests pokeSnack places off model mettle inherit height h grid granted depth days cost beat world top talk starter rocket rec perks npcs mult lv kit held heights gain facts faction entrants code").split(" ");
+  var WIRE_BY_KEY = {};
+  (function () {
+    for (var i = 0; i < WIRE_KEYS.length; i++) WIRE_BY_KEY[WIRE_KEYS[i]] = i;
+  })();
+  // The memory rides the socket object, so it dies with the socket and never mixes one
+  // channel's records with another's.
+  var WIRE_MEM = new WeakMap();
+  var WIRE_DEC = null, WIRE_ENC = null;
+
+  function wireMemory(owner) {
+    if (!owner) return null;
+    var mem = WIRE_MEM.get(owner);
+    if (!mem) { mem = {}; WIRE_MEM.set(owner, mem); }
+    return mem;
+  }
+
+  function wireCopy(v) {
+    var out, i, k;
+    if (!v || typeof v !== "object") return v;
+    if (v instanceof Array) {
+      out = [];
+      for (i = 0; i < v.length; i++) out.push(wireCopy(v[i]));
+      return out;
+    }
+    out = {};
+    for (k in v) if (Object.prototype.hasOwnProperty.call(v, k)) out[k] = wireCopy(v[k]);
+    return out;
+  }
+
+  function wireRead(data, mem) {
+    var b = data instanceof Uint8Array ? data
+      : (data instanceof ArrayBuffer ? new Uint8Array(data)
+      : (data && data.buffer instanceof ArrayBuffer ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null));
+    if (!b) return null;
+    var pos = 0, len = b.length, view = null;
+
+    function byte() {
+      if (pos >= len) throw new Error("wire: short");
+      return b[pos++];
+    }
+    function varint() {
+      var n = 0, mul = 1, i, x;
+      for (i = 0; i < 8; i++) { x = byte(); n += (x & 127) * mul; if (x < 128) return n; mul *= 128; }
+      throw new Error("wire: varint");
+    }
+    function zigzag() { var n = varint(); return n % 2 ? -(n + 1) / 2 : n / 2; }
+    function room(n) { if (n > len - pos) throw new Error("wire: length"); return n; }
+    function text(n) {
+      room(n);
+      var end = pos + n, ascii = true, s = "", i;
+      for (i = pos; i < end; i++) if (b[i] > 127) { ascii = false; break; }
+      if (ascii) {
+        for (i = pos; i < end; i++) s += String.fromCharCode(b[i]);
+      } else {
+        if (!WIRE_DEC) WIRE_DEC = new TextDecoder();
+        s = WIRE_DEC.decode(b.subarray(pos, end));
+      }
+      pos = end;
+      return s;
+    }
+    function key() {
+      var k = byte();
+      if (k !== 255) {
+        if (WIRE_KEYS[k] === undefined) throw new Error("wire: key");
+        return WIRE_KEYS[k];
+      }
+      return text(varint());
+    }
+    function array(n, depth) {
+      room(n);
+      var a = [], i;
+      for (i = 0; i < n; i++) a.push(value(depth + 1));
+      return a;
+    }
+    function object(n, depth) {
+      room(n);
+      var o = {}, i;
+      for (i = 0; i < n; i++) o[key()] = value(depth + 1);
+      return o;
+    }
+    function value(depth) {
+      if (depth > 64) throw new Error("wire: deep");
+      var t = byte(), n, i, out;
+      if (t < 0x80) return t;
+      if (t >= 0xf0) return t - 0x100;
+      if (t === 0xe6) return keyed(depth);
+      if (t < 0xa0) return array(t & 31, depth);
+      if (t < 0xc0) return text(t & 31);
+      if (t < 0xd0) return object(t & 15, depth);
+      if (t === 0xd0) return null;
+      if (t === 0xd1) return false;
+      if (t === 0xd2) return true;
+      if (t === 0xd4) return zigzag();
+      if (t === 0xd6) return zigzag() / 100;
+      if (t === 0xd7) {
+        room(4);
+        if (!view) view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        i = view.getFloat32(pos);
+        pos += 4;
+        return i;
+      }
+      if (t === 0xd8) {
+        room(8);
+        if (!view) view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        i = view.getFloat64(pos);
+        pos += 8;
+        return i;
+      }
+      if (t === 0xd9) { n = varint(); return array(n, depth); }
+      if (t === 0xda) return text(varint());
+      if (t === 0xdb) { n = varint(); return object(n, depth); }
+      throw new Error("wire: tag");
+    }
+    function keyed(depth) {
+      if (!mem) throw new Error("wire: keyed, no memory");
+      var k = varint(), v = diff(mem[k], depth);
+      mem[k] = v;
+      return wireCopy(v);
+    }
+    function diff(base, depth) {
+      if (depth > 64) throw new Error("wire: deep");
+      var t = b[pos], out, n, i, k, mask;
+      if (t === undefined || t < 0xe0 || t > 0xe7 || t === 0xe6) return value(depth + 1);
+      pos++;
+      if (base === undefined) throw new Error("wire: no base");
+      if (t === 0xe0) return base;
+      if (t === 0xe5) return base + zigzag();
+      if (t === 0xe4) return (Math.round(base * 100) + zigzag()) / 100;
+      if (t === 0xe2 || t === 0xe7) {
+        if (!(base instanceof Array)) throw new Error("wire: base");
+        mask = varint();
+        out = base.slice();
+        for (i = 0; i < out.length && mask > 0; i++, mask = Math.floor(mask / 2)) {
+          if (mask % 2 === 0) continue;
+          if (typeof out[i] !== "number") throw new Error("wire: base");
+          out[i] = t === 0xe7 ? out[i] + zigzag() : (Math.round(out[i] * 100) + zigzag()) / 100;
+        }
+        return out;
+      }
+      if (t === 0xe3) {
+        if (!(base instanceof Array)) throw new Error("wire: base");
+        out = [];
+        for (i = 0; i < base.length; i++) out.push(diff(base[i], depth + 1));
+        return out;
+      }
+      if (!base || typeof base !== "object" || base instanceof Array) throw new Error("wire: base");
+      out = {};
+      for (k in base) if (Object.prototype.hasOwnProperty.call(base, k)) out[k] = base[k];
+      n = room(varint());
+      for (i = 0; i < n; i++) {
+        k = key();
+        out[k] = diff(Object.prototype.hasOwnProperty.call(base, k) ? base[k] : undefined, depth + 1);
+      }
+      n = room(varint());
+      for (i = 0; i < n; i++) delete out[key()];
+      return out;
+    }
+
+    var v = value(0);
+    if (pos !== len) throw new Error("wire: left over");
+    return v;
+  }
+
+  // What we say back on the same socket: whole values only, which is all a list needs.
+  function wireWrite(v) {
+    var out = [];
+    function varint(n) { while (n >= 128) { out.push((n % 128) | 128); n = Math.floor(n / 128); } out.push(n); }
+    function zigzag(n) { varint(n < 0 ? -2 * n - 1 : 2 * n); }
+    function text(s, fix, long) {
+      var i, bytes, n, ascii = true;
+      for (i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) { ascii = false; break; }
+      if (ascii) {
+        if (s.length <= 31) out.push(fix | s.length);
+        else { out.push(long); varint(s.length); }
+        for (i = 0; i < s.length; i++) out.push(s.charCodeAt(i));
+        return;
+      }
+      if (!WIRE_ENC) WIRE_ENC = new TextEncoder();
+      bytes = WIRE_ENC.encode(s);
+      n = bytes.length;
+      if (n <= 31) out.push(fix | n);
+      else { out.push(long); varint(n); }
+      for (i = 0; i < n; i++) out.push(bytes[i]);
+    }
+    function put(v, depth) {
+      if (depth > 64) throw new Error("wire: deep");
+      var i, keys = [], at, k;
+      if (v === null || v === undefined) { out.push(0xd0); return; }
+      if (typeof v === "boolean") { out.push(v ? 0xd2 : 0xd1); return; }
+      if (typeof v === "number") {
+        if (!isFinite(v)) { out.push(0xd0); return; }
+        if (Math.floor(v) === v && Math.abs(v) <= 9007199254740991) {
+          if (v >= 0 && v < 128) out.push(v);
+          else if (v < 0 && v >= -16) out.push(0x100 + v);
+          else { out.push(0xd4); zigzag(v); }
+          return;
+        }
+        var whole = Math.round(v * 100);
+        if (Math.abs(whole) <= 9007199254740991 && whole / 100 === v) { out.push(0xd6); zigzag(whole); return; }
+        var view = new DataView(new ArrayBuffer(8)), four = Math.fround(v) === v;
+        if (four) { view.setFloat32(0, v); out.push(0xd7); }
+        else { view.setFloat64(0, v); out.push(0xd8); }
+        for (i = 0; i < (four ? 4 : 8); i++) out.push(view.getUint8(i));
+        return;
+      }
+      if (typeof v === "string") { text(v, 0xa0, 0xda); return; }
+      if (v instanceof Array) {
+        if (v.length <= 31) out.push(0x80 | v.length);
+        else { out.push(0xd9); varint(v.length); }
+        for (i = 0; i < v.length; i++) put(v[i], depth + 1);
+        return;
+      }
+      for (k in v) if (Object.prototype.hasOwnProperty.call(v, k) && v[k] !== undefined && typeof v[k] !== "function") keys.push(k);
+      if (keys.length <= 15) out.push(0xc0 | keys.length);
+      else { out.push(0xdb); varint(keys.length); }
+      for (i = 0; i < keys.length; i++) {
+        at = WIRE_BY_KEY[keys[i]];
+        if (at !== undefined) out.push(at);
+        else { out.push(255); varint(keys[i].length); for (var j = 0; j < keys[i].length; j++) out.push(keys[i].charCodeAt(j)); }
+        put(v[keys[i]], depth + 1);
+      }
+    }
+    put(v, 0);
+    return new Uint8Array(out);
+  }
+
+  var readBad = false;
+  function read(data, owner) {
+    var m = null;
+    if (typeof data === "string") {
+      if (data.charCodeAt(0) !== 123) return;
+      try { m = JSON.parse(data); } catch (e) { return; }
+    } else {
+      try { m = wireRead(data, wireMemory(owner)); } catch (e) {
+        // Said once per page, so a format gone by does not flood the log.
+        if (!readBad) { readBad = true; if (window.__pkrDbg) console.log("PO " + JSON.stringify({ wireBad: String(e && e.message) })); }
+        return;
+      }
+    }
+    if (!m || typeof m !== "object") return;
     hear(m);
     if (m.t === "f" && m.wd) hear(m.wd);
   }
@@ -1874,7 +2117,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     sentOn = sock;
     ours = true;
     try {
-      sock.send(JSON.stringify({ t: "wild", op: "track", species: list }));
+      sock.send(wireWrite({ t: "wild", op: "track", species: list }));
       if (window.__pkrDbg) console.log("PO " + JSON.stringify({ trk: list }));
     } catch (e) {} finally { ours = false; }
   }
@@ -1887,7 +2130,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     sentTrack = said;
     sentOn = sock;
     ours = true;
-    try { sock.send(JSON.stringify({ t: "wild", op: "track", species: gameTrack.slice(0, 8) })); } catch (e) {} finally { ours = false; }
+    try { sock.send(wireWrite({ t: "wild", op: "track", species: gameTrack.slice(0, 8) })); } catch (e) {} finally { ours = false; }
   }
 
   // The six the launcher allows to reach out, which is all of them for the account that
@@ -1927,7 +2170,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
         wrapped = function (ev) {
           // The socket this word came from is the channel we are on, whatever spoke last.
           sock = this;
-          try { read(ev.data); } catch (e) {}
+          try { read(ev.data, this); } catch (e) {}
           var out = fn.call(this, ev);
           // The first word back from the server means the game is on and known, so a
           // list held since before the socket is safe to send now.
@@ -1945,7 +2188,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     if (type !== "message" || typeof fn !== "function" || fn.__pkr) return listen.call(this, type, fn, opts);
     var wrapped = function (ev) {
       sock = this;
-      try { read(ev.data); } catch (e) {}
+      try { read(ev.data, this); } catch (e) {}
       var out = fn.call(this, ev);
       if (pending) tellTrack();
       return out;
@@ -1959,33 +2202,33 @@ const TRACKER_OVERLAY_JS: &str = r##"
   var nativeSend = WebSocket.prototype.send;
   WebSocket.prototype.send = function (data) {
     sock = this;
-    if (typeof data === "string" && data.indexOf('{"t":"s"') === 0) {
-      try {
-        var m = JSON.parse(data);
-        if (m && m.a) {
-          // [x, z, height, facing in radians, anim]: the body the channel is told about.
-          you = { x: m.a[0], z: m.a[1], f: typeof m.a[3] === "number" ? m.a[3] : you && you.f };
-          queue();
-        }
-      } catch (e) {}
+    // What the game is telling the channel is packed now, so it is read back the same
+    // way it was written; our own words go out packed too (wireWrite).
+    var m = null;
+    if (typeof data === "string") {
+      if (data.charCodeAt(0) === 123) { try { m = JSON.parse(data); } catch (e) { m = null; } }
+    } else {
+      try { m = wireRead(data, null); } catch (e) { m = null; }
     }
-    if (typeof data === "string" && data.indexOf('{"t":"wild"') === 0 && data.indexOf('"track"') > 0) {
-      try {
-        var t = JSON.parse(data);
-        if (t && t.op === "track" && t.species instanceof Array) {
-          // Ours is already merged; the game's own replaces what it had, and is merged
-          // back in straight away. "Straight away" means one tick, not here: the channel
-          // keeps the last list it hears, and a send from inside this hook goes out
-          // before the game's own message does, so the game's list would land last and
-          // wipe ours. Answering on the next tick puts ours after theirs.
-          if (!ours) {
-            gameTrack = t.species.slice(0, 8);
-            sentTrack = gameTrack.join(",");
-            sentOn = this;
-            setTimeout(function () { tellTrack(); }, 0);
-          }
+    if (m && typeof m === "object") {
+      if (m.t === "s" && m.a instanceof Array) {
+        // [x, z, height, facing in radians, anim]: the body the channel is told about.
+        you = { x: m.a[0], z: m.a[1], f: typeof m.a[3] === "number" ? m.a[3] : you && you.f };
+        queue();
+      }
+      if (m.t === "wild" && m.op === "track" && m.species instanceof Array) {
+        // Ours is already merged; the game's own replaces what it had, and is merged
+        // back in straight away. "Straight away" means one tick, not here: the channel
+        // keeps the last list it hears, and a send from inside this hook goes out
+        // before the game's own message does, so the game's list would land last and
+        // wipe ours. Answering on the next tick puts ours after theirs.
+        if (!ours) {
+          gameTrack = m.species.slice(0, 8);
+          sentTrack = gameTrack.join(",");
+          sentOn = this;
+          setTimeout(function () { tellTrack(); }, 0);
         }
-      } catch (e) {}
+      }
     }
     // A list held before the socket existed goes out on the first word back from the
     // server, not here: sending it ahead of the game's hello is what the channel drops.
