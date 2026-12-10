@@ -1,7 +1,7 @@
 {
   "_about": "What a player would want to know. A version with no lines is left out of the window.",
   "0.6.0": [
-    "Fixed: the scanner shows the Pokémon around you again, swarms and titans included."
+    "Fixed: the Pokémon around you show up again, swarms and titans included."
   ],
   "0.5.22": [
     "Discord now shows your trainer, your party and where you are, with an invite on the card.",
