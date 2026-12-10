@@ -1,4 +1,10 @@
 {
+  "_about": "What a player would want to know. A version with no lines is left out of the window.",
+  "0.5.22": [
+    "Discord now shows your trainer, your party and where you are, with an invite on the card.",
+    "UI scale goes past 100% again, and it stays where you put it.",
+    "The species book fills itself in when the first download fails, instead of leaving the rows nameless."
+  ],
   "0.5.21": [
     "The launcher now shows what changed, on the splash and in game, so no one has to open the site.",
     "Right-click the update pill, or press ] in game, to read it."
@@ -120,6 +126,5 @@
     "F1 opens the wiki in the player's browser",
     "Find the archives instead of assuming the layout"
   ],
-  "0.1.0": [],
-  "_about": "What a player would want to know. A version with no lines is left out of the window."
+  "0.1.0": []
 }
