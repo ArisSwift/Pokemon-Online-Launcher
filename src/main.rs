@@ -3296,13 +3296,12 @@ fn frame_url() -> String {
     file_url(&asset_path("frame/index.html"))
 }
 
-/// The custom frame slice, behind a flag so a normal launch is untouched. With
-/// `POKEM_FRAME_TEST` set the main window asks CEF for no frame of its own and a
-/// second small browser stacked above the game draws our slate bar. It lives in
-/// its own browser, not in the game page, so nothing the game loads can swap it
-/// away.
+/// The custom frame is on for every player by default: windows ask CEF for no
+/// frame of their own and a second small browser stacked above the game draws
+/// our slate bar. It lives in its own browser, not in the game page, so nothing
+/// the game loads can swap it away. `POKEM_NO_FRAME=1` turns it back off.
 fn frame_test() -> bool {
-    std::env::var_os("POKEM_FRAME_TEST").is_some()
+    std::env::var_os("POKEM_NO_FRAME").is_none()
 }
 
 /// The rim the approved mockup drew around the whole window, painted inside the

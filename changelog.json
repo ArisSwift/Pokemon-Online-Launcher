@@ -1,9 +1,10 @@
 {
   "_about": "What a player would want to know. A version with no lines is left out of the window.",
-  "0.6.1": [
+  "0.6.2": [
     "I gave the launcher, the wiki and the scanner windows a frame of our own.",
     "You drag them by the top strip now, and the little buttons up there work too."
   ],
+  "0.6.1": [],
   "0.6.0": [
     "Fixed: the Pokémon around you show up again, swarms and titans included."
   ],
