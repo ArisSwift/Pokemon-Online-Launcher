@@ -297,6 +297,17 @@
   }
   body.bye .scrim { opacity: 1; }
 
+  /* The frame test's window rim, the same edge line the strip wears. Hidden unless
+     the launcher turns it on under its test flag. */
+  body.framed::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    border: 2px solid rgb(98 109 180 / .55);
+    pointer-events: none;
+    z-index: 12;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .disc, .ball, .word { animation: none; }
     .ripple { display: none; }
@@ -385,6 +396,8 @@
     event.preventDefault();
     console.log("PO " + JSON.stringify({ cmd: pillState === "ready" ? "restart" : "update" }));
   });
+
+  window.__pokemFrame = function () { document.body.classList.add("framed"); };
 
   window.__pokemUpdate = function (state) {
     if (!state) return;

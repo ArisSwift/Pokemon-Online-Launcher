@@ -3292,6 +3292,31 @@ fn splash_url() -> String {
     file_url(&asset_path("splash/index.html"))
 }
 
+fn frame_url() -> String {
+    file_url(&asset_path("frame/index.html"))
+}
+
+/// The custom frame slice, behind a flag so a normal launch is untouched. With
+/// `POKEM_FRAME_TEST` set the main window asks CEF for no frame of its own and a
+/// second small browser stacked above the game draws our slate bar. It lives in
+/// its own browser, not in the game page, so nothing the game loads can swap it
+/// away.
+fn frame_test() -> bool {
+    std::env::var_os("POKEM_FRAME_TEST").is_some()
+}
+
+/// The rim the approved mockup drew around the whole window, painted inside the
+/// game page under the test flag only: a 2px edge line in the HUD rim colour.
+const FRAME_RIM_JS: &str = r##"
+(function () {
+  if (document.getElementById('pmp-frame-rim')) return;
+  var rim = document.createElement('div');
+  rim.id = 'pmp-frame-rim';
+  rim.style.cssText = 'position:fixed;inset:0;border:2px solid rgb(98 109 180/.55);pointer-events:none;z-index:2147483000';
+  document.documentElement.appendChild(rim);
+})();
+"##;
+
 fn offline_url() -> String {
     file_url(&asset_path("offline.html"))
 }
@@ -3354,7 +3379,16 @@ fn is_splash_url(url: &str) -> bool {
 fn is_launcher_page(url: &str) -> bool {
     let url = url.replace('\\', "/");
     url.starts_with("file://")
-        && (url.contains("/assets/splash/") || url.contains("/assets/offline.html"))
+        && (url.contains("/assets/splash/")
+            || url.contains("/assets/frame/")
+            || url.contains("/assets/offline.html"))
+}
+
+/// The frame strip is a guest in the window: the shared handlers must never take
+/// it for the game browser, or the strip would steal the game handle.
+fn is_frame_url(url: &str) -> bool {
+    let url = url.replace('\\', "/");
+    url.starts_with("file://") && url.contains("/assets/frame/")
 }
 
 /// Hand a link to the desktop's own browser. The window only ever shows the game, so
@@ -5044,6 +5078,22 @@ wrap_app! {
     struct LauncherApp {}
 
     impl App {
+        fn on_before_command_line_processing(
+            &self,
+            _process_type: Option<&CefString>,
+            command_line: Option<&mut CommandLine>,
+        ) {
+            // The frame test on Wayland: CEF's frameless path only removes the
+            // standard frame on X11 today (upstream issue 4273), so the test run
+            // takes XWayland to show the true frameless look. Test flag only.
+            if frame_test() {
+                let Some(command_line) = command_line else { return };
+                let ozone = CefString::from("ozone-platform");
+                let x11 = CefString::from("x11");
+                command_line.append_switch_with_value(Some(&ozone), Some(&x11));
+            }
+        }
+
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
             Some(LauncherProcessHandler::new(RefCell::new(None)))
         }
@@ -5070,7 +5120,16 @@ wrap_browser_process_handler! {
             settings.chrome_status_bubble = State::DISABLED;
 
             let url = CefString::from(splash_url().as_str());
-            let mut view_delegate = LauncherBrowserViewDelegate::new(RuntimeStyle::DEFAULT);
+            // Chrome style keeps its own title bar on this desktop even when
+            // frameless, so the test window and its game browser take Alloy,
+            // the style CEF's frameless sample runs in. Normal launches keep
+            // the style they always had.
+            let runtime_style = if frame_test() {
+                RuntimeStyle::ALLOY
+            } else {
+                RuntimeStyle::DEFAULT
+            };
+            let mut view_delegate = LauncherBrowserViewDelegate::new(runtime_style);
             let browser_view = browser_view_create(
                 client.as_mut(),
                 Some(&url),
@@ -5087,9 +5146,19 @@ wrap_browser_process_handler! {
                 ShowState::NORMAL
             };
 
+            // The frame test's top strip is a second, small browser stacked above
+            // the game browser, so no page the game loads can swap it away.
+            let frame_view = if frame_test() {
+                let frame_client = client.clone();
+                frame_strip_view(frame_client, "main", "POKEM ONLINE", "LAUNCHER", true)
+            } else {
+                None
+            };
+
             let mut window_delegate = LauncherWindowDelegate::new(
                 RefCell::new(browser_view),
-                RuntimeStyle::DEFAULT,
+                RefCell::new(frame_view),
+                runtime_style,
                 show_state,
                 Size {
                     width: shape.width,
@@ -5115,6 +5184,7 @@ wrap_browser_process_handler! {
 wrap_window_delegate! {
     struct LauncherWindowDelegate {
         browser_view: RefCell<Option<BrowserView>>,
+        frame_view: RefCell<Option<BrowserView>>,
         runtime_style: RuntimeStyle,
         initial_show_state: ShowState,
         size: Size,
@@ -5138,14 +5208,59 @@ wrap_window_delegate! {
             // The browser view has to follow every resize, so let the window lay it out
             // as a fill. Without a layout the page keeps its old size inside a window
             // that has grown, which is what fullscreen looked like.
-            window.set_to_fill_layout();
             let mut view = View::from(browser_view);
-            window.add_child_view(Some(&mut view));
+            let stacked = frame_test()
+                && self
+                    .frame_view
+                    .borrow()
+                    .as_ref()
+                    .map(|frame_view| {
+                        // Two stacked areas: our strip on top at its own height, the
+                        // game below it taking every other pixel. The game's page
+                        // swaps happen inside its own area, so the strip page above
+                        // is never replaced.
+                        let mut stack = BoxLayoutSettings::default();
+                        stack.horizontal = 0;
+                        stack.main_axis_alignment = AxisAlignment::START;
+                        stack.cross_axis_alignment = AxisAlignment::STRETCH;
+                        let layout = window.set_to_box_layout(Some(&stack));
+                        let mut frame = View::from(frame_view);
+                        // The game browser joins the window first, the strip
+                        // second: CEF refuses a Chrome style browser joining a
+                        // chrome window that already has a profile, which is
+                        // what the strip's join would otherwise look like.
+                        window.add_child_view(Some(&mut view));
+                        window.add_child_view_at(Some(&mut frame), 0);
+                        if let Some(layout) = layout {
+                            layout.set_flex_for_view(Some(&mut view), 1);
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+            if !stacked {
+                window.set_to_fill_layout();
+                window.add_child_view(Some(&mut view));
+            }
             let title = CefString::from(APP_NAME);
             window.set_title(Some(&title));
             if let Some(mut icon) = load_icon() {
                 window.set_window_icon(Some(&mut icon));
                 window.set_window_app_icon(Some(&mut icon));
+            }
+            // The frame test's bar is the window's top strip: that strip drags, the
+            // buttons at its right end do not.
+            if frame_test() {
+                let width = window.bounds().width;
+                window.set_draggable_regions(Some(&[
+                    DraggableRegion {
+                        bounds: Rect { x: 0, y: 0, width, height: 46 },
+                        draggable: 1,
+                    },
+                    DraggableRegion {
+                        bounds: Rect { x: width - 150, y: 0, width: 150, height: 46 },
+                        draggable: 0,
+                    },
+                ]));
             }
             if debug_echo() {
                 let bounds = window.bounds();
@@ -5248,12 +5363,36 @@ wrap_window_delegate! {
             1
         }
 
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
+            frame_test() as i32
+        }
+
         fn initial_show_state(&self, _window: Option<&mut Window>) -> ShowState {
             self.initial_show_state
         }
 
         fn window_runtime_style(&self) -> RuntimeStyle {
             self.runtime_style
+        }
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct FrameBrowserViewDelegate {}
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            // A zero width reads as no size at all to CEF, and a sizeless strip
+            // gets sized to the whole window instead of its 46px.
+            Size { width: 1, height: 46 }
+        }
+    }
+
+    impl BrowserViewDelegate {
+        // A window holds one Chrome style browser at most, and the game is that
+        // one. The strip takes Alloy, the same split CEF's overlay browser uses.
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
         }
     }
 }
@@ -5274,6 +5413,7 @@ wrap_browser_view_delegate! {
         ) -> i32 {
             let mut window_delegate = LauncherWindowDelegate::new(
                 RefCell::new(popup_browser_view.cloned()),
+                RefCell::new(None),
                 self.runtime_style,
                 ShowState::NORMAL,
                 Size {
@@ -5332,8 +5472,13 @@ fn open_wiki(url: &str) {
     let mut settings = BrowserSettings::default();
     settings.background_color = 0xff_ff_ff_ff;
     settings.chrome_status_bubble = State::DISABLED;
+    let runtime_style = if frame_test() {
+        RuntimeStyle::ALLOY
+    } else {
+        RuntimeStyle::DEFAULT
+    };
     let url = CefString::from(url);
-    let mut view_delegate = WikiBrowserViewDelegate::new(RuntimeStyle::DEFAULT);
+    let mut view_delegate = WikiBrowserViewDelegate::new(runtime_style);
     let browser_view = browser_view_create(
         Some(&mut client),
         Some(&url),
@@ -5342,8 +5487,17 @@ fn open_wiki(url: &str) {
         None,
         Some(&mut view_delegate),
     );
-    let mut window_delegate =
-        WikiWindowDelegate::new(RefCell::new(browser_view), RuntimeStyle::DEFAULT);
+    let frame_view = if frame_test() {
+        let frame_client = client.clone();
+        frame_strip_view(Some(frame_client), "wiki", "POKEM ONLINE", "WIKI", true)
+    } else {
+        None
+    };
+    let mut window_delegate = WikiWindowDelegate::new(
+        RefCell::new(browser_view),
+        RefCell::new(frame_view),
+        runtime_style,
+    );
     window_create_top_level(Some(&mut window_delegate));
 }
 
@@ -5369,9 +5523,41 @@ wrap_browser_view_delegate! {
     }
 }
 
+/// One strip browser for a framed window: the shared slate page with this
+/// window's title, subtitle and button choice in its query.
+fn frame_strip_view(
+    mut client: Option<Client>,
+    win: &str,
+    title: &str,
+    sub: &str,
+    buttons: bool,
+) -> Option<BrowserView> {
+    let mut settings = BrowserSettings::default();
+    settings.background_color = 0xff_18_1b_28;
+    settings.chrome_status_bubble = State::DISABLED;
+    let query = format!(
+        "?win={}&t={}&s={}&buttons={}",
+        encode_query(win),
+        encode_query(title),
+        encode_query(sub),
+        if buttons { "all" } else { "none" }
+    );
+    let url = CefString::from(format!("{}{query}", frame_url()).as_str());
+    let mut delegate = FrameBrowserViewDelegate::new();
+    browser_view_create(
+        client.as_mut(),
+        Some(&url),
+        Some(&settings),
+        None,
+        None,
+        Some(&mut delegate),
+    )
+}
+
 wrap_window_delegate! {
     struct WikiWindowDelegate {
         browser_view: RefCell<Option<BrowserView>>,
+        frame_view: RefCell<Option<BrowserView>>,
         runtime_style: RuntimeStyle,
     }
 
@@ -5385,9 +5571,39 @@ wrap_window_delegate! {
             let (Some(window), Some(browser_view)) = (window, browser_view.as_ref()) else {
                 return;
             };
-            window.set_to_fill_layout();
             let mut view = View::from(browser_view);
-            window.add_child_view(Some(&mut view));
+            let stacked = frame_test()
+                && self.frame_view.borrow().as_ref().map(|frame_view| {
+                    let mut stack = BoxLayoutSettings::default();
+                    stack.horizontal = 0;
+                    stack.main_axis_alignment = AxisAlignment::START;
+                    stack.cross_axis_alignment = AxisAlignment::STRETCH;
+                    let layout = window.set_to_box_layout(Some(&stack));
+                    let mut frame = View::from(frame_view);
+                    window.add_child_view(Some(&mut view));
+                    window.add_child_view_at(Some(&mut frame), 0);
+                    if let Some(layout) = layout {
+                        layout.set_flex_for_view(Some(&mut view), 1);
+                    }
+                    true
+                }).unwrap_or(false);
+            if !stacked {
+                window.set_to_fill_layout();
+                window.add_child_view(Some(&mut view));
+            }
+            if frame_test() {
+                let width = window.bounds().width;
+                window.set_draggable_regions(Some(&[
+                    DraggableRegion {
+                        bounds: Rect { x: 0, y: 0, width, height: 46 },
+                        draggable: 1,
+                    },
+                    DraggableRegion {
+                        bounds: Rect { x: width - 150, y: 0, width: 150, height: 46 },
+                        draggable: 0,
+                    },
+                ]));
+            }
             let title = CefString::from("Pokem Online · Wiki");
             window.set_title(Some(&title));
             if let Some(mut icon) = load_icon() {
@@ -5486,6 +5702,10 @@ wrap_window_delegate! {
             1
         }
 
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
+            frame_test() as i32
+        }
+
         fn initial_show_state(&self, _window: Option<&mut Window>) -> ShowState {
             if read_wiki_shape().maximized {
                 ShowState::MAXIMIZED
@@ -5553,7 +5773,12 @@ fn open_tracker() {
     settings.background_color = 0xff_f2_f9_fb;
     settings.chrome_status_bubble = State::DISABLED;
     let url = CefString::from(tracker_url().as_str());
-    let mut view_delegate = TrackerBrowserViewDelegate::new(RuntimeStyle::DEFAULT);
+    let runtime_style = if frame_test() {
+        RuntimeStyle::ALLOY
+    } else {
+        RuntimeStyle::DEFAULT
+    };
+    let mut view_delegate = TrackerBrowserViewDelegate::new(runtime_style);
     let browser_view = browser_view_create(
         Some(&mut client),
         Some(&url),
@@ -5562,8 +5787,17 @@ fn open_tracker() {
         None,
         Some(&mut view_delegate),
     );
-    let mut window_delegate =
-        TrackerWindowDelegate::new(RefCell::new(browser_view), RuntimeStyle::DEFAULT);
+    let frame_view = if frame_test() {
+        let frame_client = client.clone();
+        frame_strip_view(Some(frame_client), "tracker", "POKEM ONLINE", "POKESCANNER", false)
+    } else {
+        None
+    };
+    let mut window_delegate = TrackerWindowDelegate::new(
+        RefCell::new(browser_view),
+        RefCell::new(frame_view),
+        runtime_style,
+    );
     window_create_top_level(Some(&mut window_delegate));
 }
 
@@ -6332,6 +6566,7 @@ wrap_browser_view_delegate! {
 wrap_window_delegate! {
     struct TrackerWindowDelegate {
         browser_view: RefCell<Option<BrowserView>>,
+        frame_view: RefCell<Option<BrowserView>>,
         runtime_style: RuntimeStyle,
     }
 
@@ -6345,9 +6580,39 @@ wrap_window_delegate! {
             let (Some(window), Some(browser_view)) = (window, browser_view.as_ref()) else {
                 return;
             };
-            window.set_to_fill_layout();
             let mut view = View::from(browser_view);
-            window.add_child_view(Some(&mut view));
+            let stacked = frame_test()
+                && self.frame_view.borrow().as_ref().map(|frame_view| {
+                    let mut stack = BoxLayoutSettings::default();
+                    stack.horizontal = 0;
+                    stack.main_axis_alignment = AxisAlignment::START;
+                    stack.cross_axis_alignment = AxisAlignment::STRETCH;
+                    let layout = window.set_to_box_layout(Some(&stack));
+                    let mut frame = View::from(frame_view);
+                    window.add_child_view(Some(&mut view));
+                    window.add_child_view_at(Some(&mut frame), 0);
+                    if let Some(layout) = layout {
+                        layout.set_flex_for_view(Some(&mut view), 1);
+                    }
+                    true
+                }).unwrap_or(false);
+            if !stacked {
+                window.set_to_fill_layout();
+                window.add_child_view(Some(&mut view));
+            }
+            if frame_test() {
+                let width = window.bounds().width;
+                window.set_draggable_regions(Some(&[
+                    DraggableRegion {
+                        bounds: Rect { x: 0, y: 0, width, height: 46 },
+                        draggable: 1,
+                    },
+                    DraggableRegion {
+                        bounds: Rect { x: width - 44, y: 0, width: 44, height: 46 },
+                        draggable: 0,
+                    },
+                ]));
+            }
             let title = CefString::from("PokeScanner");
             window.set_title(Some(&title));
             if let Some(mut icon) = load_icon() {
@@ -6366,7 +6631,7 @@ wrap_window_delegate! {
             }
             window.center_window(Some(&Size {
                 width: TRACKER_WIDTH,
-                height: TRACKER_HEIGHT,
+                height: TRACKER_HEIGHT + if frame_test() { 46 } else { 0 },
             }));
             window.show();
             window.activate();
@@ -6394,6 +6659,10 @@ wrap_window_delegate! {
 
         fn can_resize(&self, _window: Option<&mut Window>) -> i32 {
             0
+        }
+
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
+            frame_test() as i32
         }
 
         fn can_maximize(&self, _window: Option<&mut Window>) -> i32 {
@@ -6493,6 +6762,21 @@ wrap_display_handler! {
     struct WikiDisplayHandler {}
 
     impl DisplayHandler {
+        fn on_console_message(
+            &self,
+            browser: Option<&mut Browser>,
+            _level: LogSeverity,
+            message: Option<&CefString>,
+            _source: Option<&CefString>,
+            _line: i32,
+        ) -> i32 {
+            let Some(message) = message else { return 0 };
+            if let Some(browser) = browser {
+                frame_message(browser, &message.to_string());
+            }
+            0
+        }
+
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             // The window names itself, so the taskbar can tell it from the game.
             let page = title.map(|text| text.to_string()).unwrap_or_default();
@@ -6522,6 +6806,29 @@ wrap_client! {
 
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(WikiDisplayHandler::new())
+        }
+
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(WikiLoadHandler::new())
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct WikiLoadHandler {}
+
+    impl LoadHandler {
+        fn on_load_end(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _http_status_code: i32,
+        ) {
+            if frame_test() {
+                let Some(frame) = frame else { return };
+                let rim = CefString::from(FRAME_RIM_JS);
+                frame.execute_java_script(Some(&rim), None, 0);
+            }
         }
     }
 }
@@ -6876,19 +7183,79 @@ fn page_message(text: &str) {
     }
 }
 
+/// A frame strip button, answered by the browser that sent it: CEF already knows
+/// which window that browser lives in, so no name guessing. Returns true when the
+/// message was a frame command. Minimise and maximise are window actions; close
+/// means hide for every window except the main one, whose close quits, exactly
+/// like the system buttons always behaved.
+fn frame_message(browser: &mut Browser, text: &str) -> bool {
+    if !frame_test() {
+        return false;
+    }
+    let Some(payload) = text.strip_prefix("PO ") else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
+        return false;
+    };
+    let Some(cmd) = value.get("cmd").and_then(|field| field.as_str()) else {
+        return false;
+    };
+    if !matches!(cmd, "frame-min" | "frame-max" | "frame-close") {
+        return false;
+    }
+    let Some(view) = browser_view_get_for_browser(Some(browser)) else {
+        return true;
+    };
+    let Some(window) = view.window() else {
+        return true;
+    };
+    match cmd {
+        "frame-min" => window.minimize(),
+        "frame-max" => {
+            if window.is_maximized() != 0 {
+                window.restore();
+            } else {
+                window.maximize();
+            }
+        }
+        _ => {
+            let mut mine = View::from(&window);
+            let is_main = WINDOW
+                .lock()
+                .ok()
+                .and_then(|held| held.clone())
+                .map(|main| main.is_same(Some(&mut mine)))
+                .unwrap_or(0)
+                == 1;
+            if is_main {
+                window.close();
+            } else {
+                window.hide();
+            }
+        }
+    }
+    true
+}
+
 wrap_display_handler! {
     struct LauncherDisplayHandler {}
 
     impl DisplayHandler {
         fn on_console_message(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _level: LogSeverity,
             message: Option<&CefString>,
             _source: Option<&CefString>,
             _line: i32,
         ) -> i32 {
             let Some(message) = message else { return 0 };
+            if let Some(browser) = browser {
+                if frame_message(browser, &message.to_string()) {
+                    return 0;
+                }
+            }
             page_message(&message.to_string());
             0
         }
@@ -6909,6 +7276,10 @@ wrap_load_handler! {
             if frame.is_main() != 1 {
                 return;
             }
+            let url = CefString::from(&frame.url()).to_string();
+            if is_frame_url(&url) {
+                return;
+            }
             // A load always has a live browser behind it, unlike the window creation
             // callback, so this is the handle the notice task should use.
             if let Some(browser) = browser.as_ref().map(|held| (*held).clone()) {
@@ -6916,10 +7287,15 @@ wrap_load_handler! {
                     *held = Some(browser);
                 }
             }
-            let url = CefString::from(&frame.url()).to_string();
             // The check can land before the splash does, so this is where the pill is
             // asked to appear on a launch where the cache already had the answer.
             if is_splash_url(&url) {
+                if frame_test() {
+                    // The mockup rim, on the splash too: the same edge line the
+                    // strip wears, drawn around the whole window.
+                    let show = CefString::from("window.__pokemFrame && window.__pokemFrame()");
+                    frame.execute_java_script(Some(&show), None, 0);
+                }
                 if let Some(version) = UPDATE_READY.lock().ok().and_then(|held| held.clone()) {
                     apply_update_notice(&version);
                 }
@@ -6929,6 +7305,10 @@ wrap_load_handler! {
                 return;
             }
             let script_url = CefString::from(GAME_URL);
+            if frame_test() {
+                let rim = CefString::from(FRAME_RIM_JS);
+                frame.execute_java_script(Some(&rim), Some(&script_url), 0);
+            }
             let probe = CefString::from(PROBE_JS);
             frame.execute_java_script(Some(&probe), Some(&script_url), 0);
             let files_help = CefString::from(
