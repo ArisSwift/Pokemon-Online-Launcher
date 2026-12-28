@@ -2583,8 +2583,10 @@ const TRACKER_OVERLAY_JS: &str = r##"
 
   // The notices, said to the pod and to the window. This runs whether or not a species is
   // picked: a titan is out there whatever the dial happens to be watching, and the window
-  // has its own band for exactly that.
+  // has its own band for exactly that. Gated like everything else: this account's, or a
+  // pass's. A copy with neither hears nothing, not even the band.
   function newsOn() {
+    if (!eyeOn) return [];
     var news = specials();
     newsBand(news);
     newsTell(news);
@@ -2695,173 +2697,9 @@ const TRACKER_OVERLAY_JS: &str = r##"
     } catch (e) {}
   };
 
-  function paint() {
-    if (!shown) return;
-    if (!watched.length) {
-      settle(false);
-      inside = {};
-      goneAt = {};
-      newsOn();
-      window.__pkrDraw({
-        meta: "nothing picked",
-        read: "<b>--</b> &middot; pick species in the window",
-        blips: [],
-      });
-      return;
-    }
-    if (!you) {
-      settle(false);
-      window.__pkrDraw({ meta: "waiting for wilds", read: "<b>--</b> &middot; no wilds in range", blips: [] });
-      return;
-    }
-    var blips = [], rims = [], seenHere = {}, seenAll = {}, shinyHere = {}, hits = 0, nearest = null, out = null;
-    // Each watched species' share of the spawn ground around the player, for the dial's
-    // read line and the window's odds.
-    var spotPct = {};
-    // The tapped coin's habitat, when nothing of it is out: the dial points at the place
-    // it lives and the reading line names it. Set again on every frame it still holds.
-    var habCoin = null;
-    // How close each slot's own species is, so a tapped coin can tick on its distance.
-    var slotNear = [], slotOut = [];
-    // The dial's up is north, the player's facing is radians about +x, so 90 turns
-    // the arrow's apex from up to the way they are looking.
-    var face = you.f === null || you.f === undefined ? null : 90 + (you.f * 180) / Math.PI;
-    for (var id in wilds) {
-      var w = wilds[id];
-      var slot = watched.indexOf(w.national);
-      if (slot < 0) continue;
-      // Counted before the shiny switch: the channel's trace counts them all, and the
-      // two numbers are compared to tell how many are out past the ring.
-      seenAll[w.national] = (seenAll[w.national] || 0) + 1;
-      if (onlyShiny && !w.shiny) continue;
-      var dx = w.x - you.x, dz = w.z - you.z;
-      var d = Math.sqrt(dx * dx + dz * dz);
-      if (d > RING_M) continue;
-      hits++;
-      seenHere[w.national] = 1;
-      if (w.shiny) shinyHere[w.national] = 1;
-      if (nearest === null || d < nearest) nearest = d;
-      if (slotNear[slot] === undefined || d < slotNear[slot]) slotNear[slot] = d;
-      blips.push({
-        id: w.id,
-        x: MID + (dx / RING_M) * SPAN,
-        y: MID + (dz / RING_M) * SPAN,
-        pin: PINS[slot],
-      });
-    }
-
-    // One note for a watched one arriving, and a brighter answer for a shiny, so the
-    // dial can be listened to instead of watched. A species with one already on the dial
-    // does not ring again, and one that only stepped over the edge and back is the same
-    // one: it has to have been off the dial for a few seconds to count as arriving.
-    var struck = Date.now();
-    var rang = -1;
-    for (var wi = 0; wi < watched.length; wi++) {
-      var nat = watched[wi];
-      if (seenHere[nat]) {
-        if (!inside[nat]) {
-          var away = goneAt[nat] === undefined ? GONE_MS : struck - goneAt[nat];
-          if (away >= GONE_MS && rang < 0 && struck - lastChirp > 500) rang = wi;
-        }
-        inside[nat] = 1;
-        delete goneAt[nat];
-      } else if (inside[nat]) {
-        inside[nat] = 0;
-        goneAt[nat] = struck;
-      }
-    }
-    if (rang >= 0) {
-      lastChirp = struck;
-      // Each slot keeps its own pitch, low for the first and high for the sixth, so the
-      // note alone says which one turned up.
-      var hz = NOTES[rang];
-      if (shinyHere[watched[rang]]) { chirp(hz * 2, 0.2, 0); chirp(hz * 3, 0.22, 0.15); }
-      else chirp(hz, 0.16, 0);
-      // The nearness tick waits its turn instead of doubling up on the arrival note.
-      lastTick = struck;
-    }
-
-    // The ones out in the region but past the ring: one arrow per species, on the rim,
-    // pointing the way, wearing its slot's colour. Only what the launcher said may
-    // reach is traced, so anything here has already been earned.
-    //
-    // The channel's nearest is the nearest one that is FREE, so it hops between a wild
-    // in view and one far off from beat to beat, and following it made the arrow blink.
-    // A far sighting is held instead: the arrow stays where the last far one was, and
-    // lets go only when the species has none out, when it has been stale a while, or
-    // when the player walks close enough for it to be a blip.
-    var now = Date.now();
-    // A point is a guess at where the rest of a species stands, so it is rebuilt each
-    // frame: an exact trace always wins, and one that stops being needed goes away.
-    // The last bearing is kept so a guess between two even points does not twitch.
-    var wasGuess = {};
-    for (var gk in hold) if (hold[gk].guess) { wasGuess[gk] = hold[gk]; delete hold[gk]; }
-    for (var k in hold) {
-      if (!far[k] || !far[k].count || now - hold[k].at > 30000) delete hold[k];
-    }
-    for (var k in far) {
-      var f = far[k];
-      if (watched.indexOf(f.n) < 0 || !f.count) continue;
-      var seen = hold[f.n];
-      // Still out there, so the arrow stays alive even while the channel's nearest is
-      // one you can see. Only a sighting past the ring moves it.
-      if (seen) seen.at = now;
-      var fx = f.x - you.x, fz = f.z - you.z;
-      var fd = Math.sqrt(fx * fx + fz * fz);
-      if (fd <= RING_M || !fd) continue;
-      hold[f.n] = { x: f.x, z: f.z, at: now, turn: seen ? seen.turn : undefined };
-    }
-    // The trace names the nearest free one and how many are out. When more are out than
-    // you can see, the rest are past the ring, and the point they come back to is the
-    // only bearing there is: aim the arc at the nearest one of that species.
-    for (var gi = 0; gi < watched.length; gi++) {
-      var gn = watched[gi];
-      if (hold[gn]) continue;
-      var gf = far[gn];
-      if (!gf || !gf.count || gf.count <= (seenAll[gn] || 0)) continue;
-      var gp = nearestSpot(gn, RING_M);
-      if (!gp) continue;
-      var gwas = wasGuess[gn];
-      hold[gn] = { x: gp.x, z: gp.z, at: now, turn: gwas ? gwas.turn : undefined, guess: true };
-    }
-    for (var k in hold) {
-      var h = hold[k];
-      // The channel's trace says how many are out, never whether one of them is shiny,
-      // so nothing far off can be called a shiny. Rather than draw an unconfirmed one
-      // under that word, the rim goes quiet while the switch is on.
-      if (onlyShiny) continue;
-      // The pass never reaches a legendary for anyone but this account, so an arc is
-      // only drawn for what the launcher actually let through. Until it answers, the
-      // bearing is kept but not drawn, so it comes back as soon as the list is known.
-      if (mine.indexOf(Number(k)) < 0) {
-        if (reachKnown) delete hold[k];
-        continue;
-      }
-      var slot = watched.indexOf(Number(k));
-      if (slot < 0) { delete hold[k]; continue; }
-      var hx = h.x - you.x, hz = h.z - you.z;
-      var hd = Math.sqrt(hx * hx + hz * hz);
-      if (hd <= RING_M || !hd) { delete hold[k]; continue; }
-      // Fifteen degrees of slack, so a far arrow cannot twitch between two of them.
-      var turn = (Math.atan2(hx, -hz) * 180) / Math.PI;
-      if (h.turn !== undefined && Math.abs(((turn - h.turn + 540) % 360) - 180) < 15) turn = h.turn;
-      h.turn = turn;
-      if (out === null || hd < out) out = hd;
-      if (slotOut[slot] === undefined || hd < slotOut[slot]) slotOut[slot] = hd;
-      // The game's own dial marks one past its ring with an arc of rough bearing on the
-      // rim, not an arrow: the bearing is only known to within the arc, and it sits just
-      // inside the casing so it never crowds the blips.
-      var a = (turn - 90) * Math.PI / 180, half = (24 * Math.PI) / 360, RIM = 76;
-      rims.push({
-        id: "far-" + k,
-        ang: turn,
-        pin: PINS[slot],
-        d: "M " + (MID + RIM * Math.cos(a - half)).toFixed(2) + " " + (MID + RIM * Math.sin(a - half)).toFixed(2) +
-          " A " + RIM + " " + RIM + " 0 0 1 " + (MID + RIM * Math.cos(a + half)).toFixed(2) + " " +
-          (MID + RIM * Math.sin(a + half)).toFixed(2)
-      });
-    }
-
+  // The specials half of the dial: titans, swarms and roamers, drawn whether or not a
+  // species is picked. Runs every frame there is a player to measure from.
+  function paintSpecials(blips) {
     // The game's own notices, on the dial. In view a notice is a diamond in its kind's
     // colour; past the ring a thin arc at its exact bearing, because the notice carries
     // the real spot and blurring it here would be theatre. Unlike a pick's far arc this
@@ -3098,6 +2936,168 @@ const TRACKER_OVERLAY_JS: &str = r##"
         console.log("PO " + JSON.stringify({ cmd: "tracker-spots", s: stats }));
       }
     }
+    return news;
+  }
+
+  function paint() {
+    if (!shown) return;
+    var noPick = !watched.length;
+    if (noPick) { inside = {}; goneAt = {}; }
+    if (!you) {
+      settle(false);
+      var idleNews = newsOn();
+      window.__pkrDraw({ meta: noPick && !idleNews.length ? "nothing picked" : "waiting for wilds", read: "<b>--</b> &middot; no wilds in range", blips: [] });
+      return;
+    }
+    var blips = [], rims = [], seenHere = {}, seenAll = {}, shinyHere = {}, hits = 0, nearest = null, out = null;
+    // Each watched species' share of the spawn ground around the player, for the dial's
+    // read line and the window's odds.
+    var spotPct = {};
+    // The tapped coin's habitat, when nothing of it is out: the dial points at the place
+    // it lives and the reading line names it. Set again on every frame it still holds.
+    var habCoin = null;
+    // How close each slot's own species is, so a tapped coin can tick on its distance.
+    var slotNear = [], slotOut = [];
+    // The dial's up is north, the player's facing is radians about +x, so 90 turns
+    // the arrow's apex from up to the way they are looking.
+    var face = you.f === null || you.f === undefined ? null : 90 + (you.f * 180) / Math.PI;
+    for (var id in wilds) {
+      var w = wilds[id];
+      var slot = watched.indexOf(w.national);
+      if (slot < 0) continue;
+      // Counted before the shiny switch: the channel's trace counts them all, and the
+      // two numbers are compared to tell how many are out past the ring.
+      seenAll[w.national] = (seenAll[w.national] || 0) + 1;
+      if (onlyShiny && !w.shiny) continue;
+      var dx = w.x - you.x, dz = w.z - you.z;
+      var d = Math.sqrt(dx * dx + dz * dz);
+      if (d > RING_M) continue;
+      hits++;
+      seenHere[w.national] = 1;
+      if (w.shiny) shinyHere[w.national] = 1;
+      if (nearest === null || d < nearest) nearest = d;
+      if (slotNear[slot] === undefined || d < slotNear[slot]) slotNear[slot] = d;
+      blips.push({
+        id: w.id,
+        x: MID + (dx / RING_M) * SPAN,
+        y: MID + (dz / RING_M) * SPAN,
+        pin: PINS[slot],
+      });
+    }
+
+    // One note for a watched one arriving, and a brighter answer for a shiny, so the
+    // dial can be listened to instead of watched. A species with one already on the dial
+    // does not ring again, and one that only stepped over the edge and back is the same
+    // one: it has to have been off the dial for a few seconds to count as arriving.
+    var struck = Date.now();
+    var rang = -1;
+    for (var wi = 0; wi < watched.length; wi++) {
+      var nat = watched[wi];
+      if (seenHere[nat]) {
+        if (!inside[nat]) {
+          var away = goneAt[nat] === undefined ? GONE_MS : struck - goneAt[nat];
+          if (away >= GONE_MS && rang < 0 && struck - lastChirp > 500) rang = wi;
+        }
+        inside[nat] = 1;
+        delete goneAt[nat];
+      } else if (inside[nat]) {
+        inside[nat] = 0;
+        goneAt[nat] = struck;
+      }
+    }
+    if (rang >= 0) {
+      lastChirp = struck;
+      // Each slot keeps its own pitch, low for the first and high for the sixth, so the
+      // note alone says which one turned up.
+      var hz = NOTES[rang];
+      if (shinyHere[watched[rang]]) { chirp(hz * 2, 0.2, 0); chirp(hz * 3, 0.22, 0.15); }
+      else chirp(hz, 0.16, 0);
+      // The nearness tick waits its turn instead of doubling up on the arrival note.
+      lastTick = struck;
+    }
+
+    // The ones out in the region but past the ring: one arrow per species, on the rim,
+    // pointing the way, wearing its slot's colour. Only what the launcher said may
+    // reach is traced, so anything here has already been earned.
+    //
+    // The channel's nearest is the nearest one that is FREE, so it hops between a wild
+    // in view and one far off from beat to beat, and following it made the arrow blink.
+    // A far sighting is held instead: the arrow stays where the last far one was, and
+    // lets go only when the species has none out, when it has been stale a while, or
+    // when the player walks close enough for it to be a blip.
+    var now = Date.now();
+    // A point is a guess at where the rest of a species stands, so it is rebuilt each
+    // frame: an exact trace always wins, and one that stops being needed goes away.
+    // The last bearing is kept so a guess between two even points does not twitch.
+    var wasGuess = {};
+    for (var gk in hold) if (hold[gk].guess) { wasGuess[gk] = hold[gk]; delete hold[gk]; }
+    for (var k in hold) {
+      if (!far[k] || !far[k].count || now - hold[k].at > 30000) delete hold[k];
+    }
+    for (var k in far) {
+      var f = far[k];
+      if (watched.indexOf(f.n) < 0 || !f.count) continue;
+      var seen = hold[f.n];
+      // Still out there, so the arrow stays alive even while the channel's nearest is
+      // one you can see. Only a sighting past the ring moves it.
+      if (seen) seen.at = now;
+      var fx = f.x - you.x, fz = f.z - you.z;
+      var fd = Math.sqrt(fx * fx + fz * fz);
+      if (fd <= RING_M || !fd) continue;
+      hold[f.n] = { x: f.x, z: f.z, at: now, turn: seen ? seen.turn : undefined };
+    }
+    // The trace names the nearest free one and how many are out. When more are out than
+    // you can see, the rest are past the ring, and the point they come back to is the
+    // only bearing there is: aim the arc at the nearest one of that species.
+    for (var gi = 0; gi < watched.length; gi++) {
+      var gn = watched[gi];
+      if (hold[gn]) continue;
+      var gf = far[gn];
+      if (!gf || !gf.count || gf.count <= (seenAll[gn] || 0)) continue;
+      var gp = nearestSpot(gn, RING_M);
+      if (!gp) continue;
+      var gwas = wasGuess[gn];
+      hold[gn] = { x: gp.x, z: gp.z, at: now, turn: gwas ? gwas.turn : undefined, guess: true };
+    }
+    for (var k in hold) {
+      var h = hold[k];
+      // The channel's trace says how many are out, never whether one of them is shiny,
+      // so nothing far off can be called a shiny. Rather than draw an unconfirmed one
+      // under that word, the rim goes quiet while the switch is on.
+      if (onlyShiny) continue;
+      // The pass never reaches a legendary for anyone but this account, so an arc is
+      // only drawn for what the launcher actually let through. Until it answers, the
+      // bearing is kept but not drawn, so it comes back as soon as the list is known.
+      if (mine.indexOf(Number(k)) < 0) {
+        if (reachKnown) delete hold[k];
+        continue;
+      }
+      var slot = watched.indexOf(Number(k));
+      if (slot < 0) { delete hold[k]; continue; }
+      var hx = h.x - you.x, hz = h.z - you.z;
+      var hd = Math.sqrt(hx * hx + hz * hz);
+      if (hd <= RING_M || !hd) { delete hold[k]; continue; }
+      // Fifteen degrees of slack, so a far arrow cannot twitch between two of them.
+      var turn = (Math.atan2(hx, -hz) * 180) / Math.PI;
+      if (h.turn !== undefined && Math.abs(((turn - h.turn + 540) % 360) - 180) < 15) turn = h.turn;
+      h.turn = turn;
+      if (out === null || hd < out) out = hd;
+      if (slotOut[slot] === undefined || hd < slotOut[slot]) slotOut[slot] = hd;
+      // The game's own dial marks one past its ring with an arc of rough bearing on the
+      // rim, not an arrow: the bearing is only known to within the arc, and it sits just
+      // inside the casing so it never crowds the blips.
+      var a = (turn - 90) * Math.PI / 180, half = (24 * Math.PI) / 360, RIM = 76;
+      rims.push({
+        id: "far-" + k,
+        ang: turn,
+        pin: PINS[slot],
+        d: "M " + (MID + RIM * Math.cos(a - half)).toFixed(2) + " " + (MID + RIM * Math.sin(a - half)).toFixed(2) +
+          " A " + RIM + " " + RIM + " 0 0 1 " + (MID + RIM * Math.cos(a + half)).toFixed(2) + " " +
+          (MID + RIM * Math.sin(a + half)).toFixed(2)
+      });
+    }
+
+    var news = paintSpecials(blips);
 
     settle(blips.length > 0 || rims.length > 0);
     var read;
@@ -3141,6 +3141,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
     else if (hits) read = "<b>" + hits + "</b> &middot; nearest " + Math.round(nearest) + " m";
     else if (out !== null) read = "<b>--</b> &middot; out " + Math.round(out) + " m";
     else if (onlyShiny) read = "<b>--</b> &middot; no shinies near";
+    else if (noPick) read = "<b>--</b> &middot; pick species in the window";
     else read = "<b>--</b> &middot; nothing on the dial";
     // A followed notice says where it is and how long it has, in place of the count: it is
     // the one thing on the dial you cannot find by looking around. The nearest followed one
@@ -3163,7 +3164,7 @@ const TRACKER_OVERLAY_JS: &str = r##"
       }
     }
     window.__pkrDraw({
-      meta: watched.length + " watching",
+      meta: noPick ? "nothing picked" : watched.length + " watching",
       read: read,
       blips: blips,
       rims: rims,
@@ -6291,13 +6292,13 @@ fn send_spots() {
 }
 
 /// The special spawns the game's phone is telling of right now, worded by the game page.
-/// The window's band only repeats what the game already tells every player.
+/// The band is gated like everything else: this account's, or a pass's. A copy with
+/// neither is told nothing, not even an empty list it could have earned.
 fn send_news() {
-    let said = NEWS
-        .lock()
-        .ok()
-        .and_then(|held| held.clone())
-        .unwrap_or_else(|| "[]".to_owned());
+    let said = match (eye_ok(), NEWS.lock().ok().and_then(|held| held.clone())) {
+        (true, Some(text)) => text,
+        _ => "[]".to_owned(),
+    };
     let script = CefString::from(format!("window.__pkrNews && window.__pkrNews({said})").as_str());
     if let Some(frame) = TRACKER_BROWSER
         .lock()
@@ -7056,13 +7057,15 @@ fn page_message(text: &str) {
                 send_spots();
             }
             "tracker-news" => {
-                let list = value
-                    .get("list")
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Array(Vec::new()));
-                if let Ok(text) = serde_json::to_string(&list) {
-                    if let Ok(mut held) = NEWS.lock() {
-                        *held = Some(text);
+                if eye_ok() {
+                    let list = value
+                        .get("list")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Array(Vec::new()));
+                    if let Ok(text) = serde_json::to_string(&list) {
+                        if let Ok(mut held) = NEWS.lock() {
+                            *held = Some(text);
+                        }
                     }
                 }
                 send_news();
