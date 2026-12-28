@@ -1,5 +1,8 @@
 {
   "_about": "What a player would want to know. A version with no lines is left out of the window.",
+  "0.6.3": [
+    "Fixed: the little icon in the top strip shows again."
+  ],
   "0.6.2": [
     "I gave the launcher, the wiki and the scanner windows a frame of our own.",
     "You drag them by the top strip now, and the little buttons up there work too."
