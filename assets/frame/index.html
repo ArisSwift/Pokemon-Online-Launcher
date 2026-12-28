@@ -1,0 +1,59 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Pokem Online</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    user-select: none;
+    background:
+      radial-gradient(rgba(255,255,255,.05) 1px, transparent 1px) 0 0 / 4px 4px,
+      radial-gradient(circle at 30% 40%, #2b3147, #181b28);
+    color: #eceffa;
+    font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  }
+  .bar {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px 0 14px;
+    border-bottom: 2px solid rgb(98 109 180 / .55);
+  }
+  .bar img { width: 22px; height: 22px; }
+  .ft { font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .14em; color: #fff; }
+  .fs { font-size: 8px; font-weight: 700; line-height: 1; letter-spacing: .14em; color: #8b93b5; margin-top: 3px; }
+  .sp { flex: 1; }
+  .fbtn {
+    width: 34px; height: 26px;
+    display: grid; place-items: center;
+    border: 1px solid #3d4463; border-radius: 7px;
+    background: rgba(255,255,255,.03);
+    color: #c6cbe0; font-size: 13px; cursor: pointer;
+  }
+  .fbtn:hover { background: rgba(98,109,180,.25); color: #fff; }
+  .fbtn.close:hover { background: #b91c1c; border-color: #f87171; color: #fff; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <img src="../../Icon/icon.png" alt="">
+  <span><div class="ft">POKEM ONLINE</div><div class="fs">LAUNCHER</div></span>
+  <span class="sp"></span>
+  <button class="fbtn" data-cmd="frame-min" title="Minimise">&#8722;</button>
+  <button class="fbtn" data-cmd="frame-max" title="Maximise">&#9634;</button>
+  <button class="fbtn close" data-cmd="frame-close" title="Close">&#10005;</button>
+</div>
+<script>
+  document.querySelectorAll(".fbtn").forEach(function (b) {
+    b.addEventListener("click", function () {
+      console.log("PO " + JSON.stringify({ cmd: b.dataset.cmd }));
+    });
+  });
+</script>
+</body>
+</html>
