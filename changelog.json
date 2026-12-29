@@ -1,5 +1,10 @@
 {
   "_about": "What a player would want to know. A version with no lines is left out of the window.",
+  "0.6.4": [
+    "Fixed: the bag sits beside Menu again, and the map, the log and the target card moved back up into the corner.",
+    "Fixed: catch notes sit beside the map instead of on top of it.",
+    "I've lost the enthusiasm to keep working on the launcher. It will get its last two updates in January, and after that I'm done. Thank you to everyone who has been using it."
+  ],
   "0.6.3": [
     "Fixed: the little icon in the top strip shows again."
   ],
