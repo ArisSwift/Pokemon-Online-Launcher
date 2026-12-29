@@ -142,6 +142,29 @@
   /* the finds stack under the catches in the one column of what just happened, beside the map
      (and beside the log when the map is down): a catch takes the top, a find joins below it
      (Aris, 2026-12-06: "the pickup/found notifications should behave the same") */
+  /* the catch notices stand beside the right column, so they clear whatever is widest
+     in it right now: the map (248 local px while it is on), the log (248), or the target
+     card (248), measured in the layer's own unscaled numbers. A frozen 268px nudge laid
+     them over the map once the window narrowed and the map rendered at its full 248
+     (Aris, 2026-12-29). Width only counts while the piece is actually shown. */
+  var colW = '';
+  function colSeat() {
+    var k = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pmp-k')) || 1;
+    var widest = 0;
+    ['#minimap', '#tracker', '#target'].forEach(function (sel) {
+      var el = document.querySelector(sel);
+      if (!el || el.hidden) return;
+      /* shown means it takes room: a layer child can read visibility:hidden from
+         its own layer while still standing there, so measure size, not visibility */
+      var cs = getComputedStyle(el);
+      if (cs.display === 'none') return;
+      var w = el.getBoundingClientRect().width / k;
+      if (w > widest) widest = w;
+    });
+    var v = Math.round(widest) + 'px';
+    if (v !== colW) { colW = v; document.documentElement.style.setProperty('--pmp-colw', v); }
+  }
+
   var noteTop = '';
   function noteSeat() {
     var feed = document.getElementById('lootfeed');
@@ -440,6 +463,7 @@
     alignPlate();
     menuShelves();
     seatColumn();
+    colSeat();
     noteSeat();
     if (!capFrame) capFollow();
   }
@@ -496,7 +520,7 @@
   setInterval(function () { sync(); if (live) { repair(); seatHotbar(); paintKey(); } }, 900);
   /* a notice, a fight's bar or the rift's clock comes and goes with no event to hear: a cheap
      look six times a second keeps the column's rows true while one of them changes */
-  setInterval(function () { if (live) { seatColumn(); chipRows(); statusInk(); noteSeat(); if (!capFrame) capFollow(); } }, 160);
+  setInterval(function () { if (live) { seatColumn(); colSeat(); chipRows(); statusInk(); noteSeat(); if (!capFrame) capFollow(); } }, 160);
   /* a card rewritten by the game puts its chips back in the name row: take them out again at
      once, before the next frame, rather than up to a tick later */
   if (window.MutationObserver) {

@@ -1881,25 +1881,31 @@ html.pmphud body:not(:has(#dialog.open)) #caption {
   bottom: var(--pmp-cap-bottom, 108px) !important;
 }
 
-/* ================= the corner: the bag, the map and the log =================
- * Their own elements, their own handlers. The bag keeps the corner, the map
- * hangs under it, the log hangs under the map, and the quest's own icon is the
- * tab that folds the log down to one key (story.ts toggles `.folded` on a click,
- * their Log button opens the journal instead).
+/* ================= the strip and the corner: the bag, the map and the log =================
+ * Their own elements, their own handlers. In wide the bag rides the top strip
+ * beside Menu (style.css: html[data-lay='wide'] #rail #quick button), so it
+ * leaves the corner to the map, with the log under the map. The quest's own
+ * icon is the tab that folds the log down to one key (story.ts toggles
+ * `.folded` on a click, their Log button opens the journal instead).
  */
 
-/* the bag: their sprite, their word, the B in our key */
+/* in tall the strip is Menu alone at the top right and #quick itself is hidden
+ * (style.css keeps it display:none outside wide), so the bag goes with it */
+html.pmphud[data-lay='tall'] #quick button[data-win='bag'] { display: none !important; }
+
+/* the bag: their sprite, their word, the B in our key. Its seat is the game's
+ * own wide formula, so Menu, bag and clock keep their gaps at any scale. */
 html.pmphud #quick button[data-win='bag'] {
   position: fixed !important;
-  top: 10px !important;
-  right: 10px !important;
-  left: auto !important;
+  top: calc(var(--cap-top, 8px) / var(--ui-scale, 1)) !important;
+  right: auto !important;
+  left: calc((var(--edge, 8px) + var(--in-l, 0px)) / var(--ui-scale, 1) + var(--menu-w, 88px) + 3px) !important;
   bottom: auto !important;
   display: flex !important;
   align-items: center !important;
   gap: 7px !important;
-  width: 104px !important;
-  height: 42px !important;
+  width: var(--menu-w, 88px) !important;
+  height: var(--cap-h, 32px) !important;
   padding: 0 7px 0 8px !important;
   border: 1px solid rgb(98 109 180 / 0.45) !important;
   border-radius: 8px !important;
@@ -1962,7 +1968,7 @@ html.pmphud #quick button[data-win='bag'][data-k]::before {
 /* the map: their canvas, wide in our frame, the place's name on its foot */
 html.pmphud #minimap {
   position: fixed !important;
-  top: 60px !important;
+  top: 8px !important;
   right: 10px !important;
   left: auto !important;
   bottom: auto !important;
@@ -2019,7 +2025,7 @@ html.pmphud #minimap .mm-name {
 /* the log: under the map, same width, the header's hairline a real border */
 html.pmphud #tracker {
   position: fixed !important;
-  top: 236px !important;
+  top: 184px !important;
   right: 10px !important;
   left: auto !important;
   bottom: auto !important;
@@ -2049,7 +2055,7 @@ html.pmphud #tracker {
   transition: width 0.24s cubic-bezier(0.2, 1.1, 0.4, 1), height 0.24s cubic-bezier(0.2, 1.1, 0.4, 1), padding 0.24s cubic-bezier(0.2, 1.1, 0.4, 1) !important;
 }
 html.pmphud #tracker.on { display: grid !important; }
-html.pmphud body:not(.minimap-on) #tracker { top: 60px !important; }
+html.pmphud body:not(.minimap-on) #tracker { top: 8px !important; }
 
 /* the icon: the tab that folds it, a key in the header's left corner */
 html.pmphud #tracker .tab {
@@ -2767,7 +2773,7 @@ html.pmphud .nametag.mate .party-sign small { text-transform: none !important; }
 /* the card: under the log, the same plate, their order of parts */
 html.pmphud #target {
   position: fixed !important;
-  top: 399px !important;
+  top: 347px !important;
   right: 10px !important;
   left: auto !important;
   bottom: auto !important;
@@ -3033,9 +3039,9 @@ html.pmphud #target:not(.out) :is(.kick, .types, .marks, .cue, .catch, .insight,
 
 /* the card keeps its place under the column, and rises with it. The log can grow to
  * 155px with a three-line goal and a two-line note, so the card clears that. */
-html.pmphud body:not(.minimap-on) #target { top: 223px !important; }
-html.pmphud body:has(#tracker.folded) #target { top: 286px !important; }
-html.pmphud body:not(.minimap-on):has(#tracker.folded) #target { top: 110px !important; }
+html.pmphud body:not(.minimap-on) #target { top: 171px !important; }
+html.pmphud body:has(#tracker.folded) #target { top: 234px !important; }
+html.pmphud body:not(.minimap-on):has(#tracker.folded) #target { top: 58px !important; }
 
 /* ---- the top strip: the menu key, the clock, the place and the two switches ---- */
 /* One column: the menu key on the left, the clock beside it, the place under the clock, and the
@@ -3433,7 +3439,7 @@ html.pmphud #dialog.open.done:not(.asking)::after {
  */
 html.pmphud #catchnotes {
   position: fixed !important;
-  top: 60px !important;
+  top: 8px !important;
   right: 10px !important;
   left: auto !important;
   bottom: auto !important;
@@ -3446,9 +3452,15 @@ html.pmphud #catchnotes {
 /* the notices stand beside the right column: the map, or the log in its place when the map is
    down (worldmap.ts keeps body.minimap-on in step with the map, story.ts keeps the log's .on).
    The old rule sent them out to the edge whenever the map was down, which laid them over the
-   log (Aris, 2026-12-06). With neither up there is no column to stand beside, so the edge. */
+   log (Aris, 2026-12-06). With neither up there is no column to stand beside, so the edge.
+   The column is measured, not fixed: it follows layout.js, which carries --pmp-colw (the
+   widest shown piece of the column, in local px). The notices live inside the same scaled
+   layer, so local px here needs no second scaling: edge gap plus column plus breathing room,
+   clearing the map at any window size instead of a frozen 268px. */
 html.pmphud body.minimap-on #catchnotes,
-html.pmphud:has(#tracker.on) #catchnotes { right: 268px !important; }
+html.pmphud:has(#tracker.on) #catchnotes {
+  right: calc(var(--pmp-colw, 248px) + 18px) !important;
+}
 
 html.pmphud #catchnotes .cn {
   grid-template-columns: 44px minmax(0, 1fr) !important;
@@ -3950,7 +3962,7 @@ html.pmphud #btn-menu {
 }
 html.pmphud #quick button[data-win='bag'] {
   transform: scale(var(--pmp-k, 1)) !important;
-  transform-origin: 100% 0 !important;
+  transform-origin: 0 0 !important;
 }
 html.pmphud #actions {
   transform: scale(var(--pmp-k, 1)) !important;
